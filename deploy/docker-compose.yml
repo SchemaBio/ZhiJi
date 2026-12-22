@@ -1,0 +1,115 @@
+# SchemaBio ZhiJi single-image self-hosted deployment.
+# Run `bash ./deploy.sh init && bash ./deploy.sh install` from this directory.
+# Isolated from YiJian by project name, database, volume, and default ports.
+name: schemabio-zhiji
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy.sh init}
+      ZHIJI_DB_PASSWORD: ${ZHIJI_DB_PASSWORD:?run deploy.sh init}
+      SEPIIDA_DB_PASSWORD: ${SEPIIDA_DB_PASSWORD:?run deploy.sh init}
+    volumes:
+      - zhiji-postgres18-data:/var/lib/postgresql
+      - ./postgres/init-databases.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
+      - ./postgres/init-databases.sql:/docker-entrypoint-initdb.d/10-init-databases.sql.template:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-54322}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  sepiida-server:
+    image: schemabio/sepiida-server:latest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://sepiida:${SEPIIDA_DB_PASSWORD}@postgres:5432/sepiida?sslmode=disable
+      SEPIIDA_AUTH_MODE: static
+      SEPIIDA_AGENT_KEY_FILE: /run/secrets/sepiida-agent-key
+      SEPIIDA_QUERY_KEY_FILE: /run/secrets/sepiida-query-key
+    secrets:
+      - sepiida-agent-key
+      - sepiida-query-key
+    ports:
+      - "127.0.0.1:${SEPIIDA_PORT:-9092}:9090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Single-port unified ZhiJi somatic image (Go API + Next.js UI + MiniWDL).
+  zhiji:
+    image: ${ZHIJI_IMAGE:-schemabio/zhiji:latest}
+    restart: unless-stopped
+    group_add:
+      - "${DOCKER_GID:-0}"
+    working_dir: ${DATA_ROOT:-./data}/output
+    environment:
+      # Product identity
+      SCHEMABIO_PRODUCT: somatic
+      PORT: ${ZHIJI_PORT:-3002}
+      ZHIJI_RUN_MODE: all
+      JWT_ISSUER: zhiji
+
+      # Database & auth
+      DB_DSN: "host=postgres user=zhiji password=${ZHIJI_DB_PASSWORD:?run deploy.sh init} dbname=zhiji port=5432 sslmode=disable TimeZone=Asia/Shanghai"
+      JWT_SECRET: ${ZHIJI_JWT_SECRET:?run deploy.sh init}
+      JWT_COOKIE_SECURE: ${ZHIJI_COOKIE_SECURE:-false}
+      CREATE_DEFAULT_ADMIN: "true"
+      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-admin@zhiji.local}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:?run deploy.sh init}
+
+      # HTTP / origin mode (derived by deploy.sh from PUBLIC_ORIGIN)
+      GIN_MODE: ${ZHIJI_GIN_MODE:-debug}
+      ALLOW_INSECURE_DEV: ${ZHIJI_ALLOW_INSECURE_DEV:-true}
+      CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost:${ZHIJI_PORT:-3002}}
+      ZHIJI_DEFAULT_LOCALE: ${ZHIJI_DEFAULT_LOCALE:-zh-CN}
+
+      # Host-mirrored paths for MiniWDL sibling containers
+      OUTPUT_DIR: ${DATA_ROOT:-./data}/output
+      ARCHIVE_DIR: ${DATA_ROOT:-./data}/archive
+      STORAGE_LOCAL_DIR: ${DATA_ROOT:-./data}/uploads
+      PARQUET_CACHE_DIR: ${DATA_ROOT:-./data}/parquet-cache
+      TEMPLATE_DIR: ${WORKFLOW_HOST_DIR:-./workflows}
+      WORKFLOW_REFERENCE_DIR: ${WORKFLOW_REFERENCE_DIR:-./database}
+      DEFAULT_EXECUTOR: ${DEFAULT_EXECUTOR:-local}
+      DOCKER_CONFIG: ${MINIWDL_DOCKER_CONFIG:-./.generated/miniwdl-docker}
+      MINIWDL__DOCKER_SWARM__AUTO_INIT: "true"
+      UPLOAD_MAX_SIZE_MB: ${UPLOAD_MAX_SIZE_MB:-0}
+      IGV_HG19_FASTA_PATH: ${IGV_HG19_FASTA_PATH:-}
+      IGV_HG38_FASTA_PATH: ${IGV_HG38_FASTA_PATH:-}
+
+      # Sepiida progress collector
+      SEPIIDA_ENABLED: "true"
+      SEPIIDA_URL: http://sepiida-server:9090
+      SEPIIDA_QUERY_KEY: ${SEPIIDA_QUERY_KEY:?run deploy.sh init}
+
+      # AI runtime (disabled until somatic AI engines are registered)
+      AI_ENABLED: "false"
+      AI_MASTER_KEY: ${AI_MASTER_KEY:?run deploy.sh init}
+      AI_ALLOW_PRIVATE_ENDPOINTS: ${AI_ALLOW_PRIVATE_ENDPOINTS:-false}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${DATA_ROOT:-./data}:${DATA_ROOT:-./data}
+      - ${WORKFLOW_HOST_DIR:-./workflows}:${WORKFLOW_HOST_DIR:-./workflows}
+      - ${WORKFLOW_REFERENCE_DIR:-./database}:${WORKFLOW_REFERENCE_DIR:-./database}:ro
+      - ${MINIWDL_DOCKER_CONFIG:-./.generated/miniwdl-docker}:${MINIWDL_DOCKER_CONFIG:-./.generated/miniwdl-docker}:ro
+    ports:
+      - "127.0.0.1:${ZHIJI_PORT:-3002}:${ZHIJI_PORT:-3002}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      sepiida-server:
+        condition: service_healthy
+
+volumes:
+  zhiji-postgres18-data:
+
+secrets:
+  sepiida-agent-key:
+    environment: SEPIIDA_AGENT_KEY
+  sepiida-query-key:
+    environment: SEPIIDA_QUERY_KEY

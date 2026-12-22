@@ -1,11 +1,16 @@
-name: 发布容器镜像
+name: 发布统一容器镜像
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 镜像标签，例如 v0.0.1
+        description: 镜像标签，例如 v0.1.0
         required: true
+        type: string
+      octopus_ref:
+        description: 可选：预发布联调时指定 SchemaBio/Octopus 分支或提交（留空则直接拉取 server/go.mod 固定版本）
+        required: false
+        default: ""
         type: string
 
 concurrency:
@@ -17,8 +22,8 @@ permissions:
   packages: write
 
 jobs:
-  publish:
-    name: 构建并推送
+  validate:
+    name: 校验标签
     runs-on: ubuntu-latest
     steps:
       - name: 校验标签
@@ -31,16 +36,35 @@ jobs:
             exit 1
           fi
 
+  publish-zhiji:
+    name: 构建并推送统一镜像 (zhiji)
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
       - name: 检出代码
         uses: actions/checkout@v7
+
+      - name: 可选检出 Octopus 框架分支
+        if: ${{ inputs.octopus_ref != '' }}
+        uses: actions/checkout@v7
+        with:
+          repository: SchemaBio/Octopus
+          ref: ${{ inputs.octopus_ref }}
+          path: octopus-src
 
       - name: 确定镜像名
         id: image
         env:
           OWNER: ${{ github.repository_owner }}
+          OCTOPUS_REF: ${{ inputs.octopus_ref }}
         run: |
           owner="$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')"
           echo "name=ghcr.io/${owner}/zhiji" >> "$GITHUB_OUTPUT"
+          if [ -n "$OCTOPUS_REF" ]; then
+            echo "contexts=octopus=./octopus-src" >> "$GITHUB_OUTPUT"
+          else
+            echo "contexts=" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: 配置 Buildx
         uses: docker/setup-buildx-action@v4
@@ -52,10 +76,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 构建并推送
+      - name: 构建并推送统一镜像
         uses: docker/build-push-action@v7
         with:
           context: .
+          file: ./Dockerfile
+          build-contexts: ${{ steps.image.outputs.contexts }}
           push: true
           provenance: false
           sbom: false

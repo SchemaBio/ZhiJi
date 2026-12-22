@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      octopus_ref:
+        description: Optional SchemaBio/Octopus branch or tag for cross-repo CI
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  server:
+    name: Go Server (vet, test, build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout ZhiJi
+        uses: actions/checkout@v4
+
+      - name: Optional checkout Octopus framework
+        if: ${{ inputs.octopus_ref != '' }}
+        uses: actions/checkout@v4
+        with:
+          repository: SchemaBio/Octopus
+          ref: ${{ inputs.octopus_ref }}
+          path: octopus-src
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache-dependency-path: server/go.sum
+
+      - name: Configure Go workspace when octopus_ref is provided
+        if: ${{ inputs.octopus_ref != '' }}
+        run: |
+          go work init ./server
+          go work edit -replace github.com/SchemaBio/Octopus=./octopus-src
+
+      - name: Vet and test
+        working-directory: server
+        run: |
+          go vet ./...
+          go test -count=1 ./...
+
+      - name: Cross-build Linux amd64 binary
+        working-directory: server
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o zhiji-server ./cmd/zhiji-server
+
+  web:
+    name: Next.js Web (typecheck, test)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout ZhiJi
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck and unit tests
+        working-directory: web
+        run: |
+          pnpm typecheck
+          node scripts/copy-duckdb-assets.mjs
+          pnpm test
+
+  deploy-script:
+    name: Self-hosted deploy script tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout ZhiJi
+        uses: actions/checkout@v4
+      - name: Run deploy_test.sh
+        run: bash deploy/tests/deploy_test.sh
