@@ -121,7 +121,9 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
   const detail = (key: string) => t('oncologyDetail.' + key);
   const render = (value: ReturnType<typeof oncologyColumnValue>) => {
     if (value == null || value === '') return '—';
+    if (typeof value === 'bigint') return Number(value).toLocaleString(t.locale);
     if (typeof value === 'number') return value.toLocaleString(t.locale, { maximumFractionDigits: 6 });
+    if (typeof value !== 'string') return String(value);
     return value.startsWith('oncologyResults.') || value.startsWith('chemotherapyCatalog.') ? t(value) : value;
   };
   const value = (key: string) => oncologyColumnValue(row, key);

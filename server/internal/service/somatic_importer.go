@@ -521,10 +521,55 @@ func ImportSomaticSummary(ctx context.Context, db *gorm.DB, opts ImportOptions) 
 	}
 	artifacts["context"] = resultCtx
 
-	// Write context.json snapshot alongside Parquet outputs for offline inspection
-	ctxBytes, _ := json.MarshalIndent(resultCtx, "", "  ")
+	// Write JSON artifacts and dataset metadata snapshot alongside Parquet outputs for offline inspection & local preview
 	ctxPath := filepath.Join(outDir, "context.json")
-	_ = os.WriteFile(ctxPath, ctxBytes, 0o640)
+	for kind, payload := range artifacts {
+		if b, mErr := json.MarshalIndent(payload, "", "  "); mErr == nil {
+			_ = os.WriteFile(filepath.Join(outDir, kind+".json"), b, 0o640)
+		}
+	}
+	type datasetSnapshot struct {
+		ID                 string              `json:"id"`
+		TaskUUID           string              `json:"task_uuid"`
+		ExecutionAttemptID string              `json:"execution_attempt_id"`
+		TableKey           string              `json:"table_name"`
+		DataVersion        string              `json:"data_version"`
+		FilePath           string              `json:"file_path"`
+		ObjectSHA256       string              `json:"object_sha256"`
+		RowCount           int64               `json:"row_count"`
+		FilteredRowCount   int64               `json:"filtered_row_count"`
+		Columns            []string            `json:"columns"`
+		Aliases            map[string][]string `json:"aliases"`
+	}
+	snaps := make([]datasetSnapshot, 0, len(datasets))
+	for _, ds := range datasets {
+		var cols []string
+		_ = json.Unmarshal([]byte(ds.ColumnsJSON), &cols)
+		var aliases map[string][]string
+		_ = json.Unmarshal([]byte(ds.AliasesJSON), &aliases)
+		if cols == nil {
+			cols = []string{}
+		}
+		if aliases == nil {
+			aliases = map[string][]string{}
+		}
+		snaps = append(snaps, datasetSnapshot{
+			ID:                 ds.ID,
+			TaskUUID:           ds.TaskUUID,
+			ExecutionAttemptID: ds.ExecutionAttemptID,
+			TableKey:           ds.TableKey,
+			DataVersion:        ds.DataVersion,
+			FilePath:           ds.FilePath,
+			ObjectSHA256:       ds.ObjectSHA256,
+			RowCount:           ds.RowCount,
+			FilteredRowCount:   ds.FilteredRowCount,
+			Columns:            cols,
+			Aliases:            aliases,
+		})
+	}
+	if dsBytes, mErr := json.MarshalIndent(snaps, "", "  "); mErr == nil {
+		_ = os.WriteFile(filepath.Join(outDir, "datasets.json"), dsBytes, 0o640)
+	}
 	report.ContextPath = ctxPath
 
 	// Persist in database if provided
@@ -1947,8 +1992,13 @@ func buildQCSummaries(m *SummaryManifest, isPaired bool) ([]map[string]interface
 
 func extractQCMetrics(q map[string]interface{}) []map[string]interface{} {
 	out := make([]map[string]interface{}, 0, 20)
+	seen := make(map[string]bool, 24)
 	add := func(key string, v interface{}, unit, source string) {
+		if seen[key] {
+			return
+		}
 		if f, ok := toFloat(v); ok {
+			seen[key] = true
 			out = append(out, map[string]interface{}{"key": key, "value": f, "unit": unit, "source": source})
 		}
 	}
@@ -1971,15 +2021,19 @@ func extractQCMetrics(q map[string]interface{}) []map[string]interface{} {
 		add("coverageGt02Avg", xam["coverage_gt_0_2_avg"], "percent", "xamdst")
 		add("coverageGte30x", xam["coverage_gte_30x"], "percent", "xamdst")
 		add("coverageGte100x", xam["coverage_gte_100x"], "percent", "xamdst")
+		add("coverageGte200x", xam["coverage_gte_200x"], "percent", "xamdst")
+		add("coverageGte500x", xam["coverage_gte_500x"], "percent", "xamdst")
 		add("coverageGte1000x", xam["coverage_gte_1000x"], "percent", "xamdst")
+		add("coverageGte3000x", xam["coverage_gte_3000x"], "percent", "xamdst")
+		add("coverageGte10000x", xam["coverage_gte_10000x"], "percent", "xamdst")
 		add("insertSizeMedian", xam["insert_size_median"], "bp", "xamdst")
 	}
-	// Coverage custom thresholds (200x, 500x, 1000x, etc.)
+	// Coverage custom thresholds (200x, 500x, 1000x, 3000x, 10000x)
 	if cov, ok := q["coverage"].(map[string]interface{}); ok {
 		if tgt, ok := cov["target"].(map[string]interface{}); ok {
 			if rmdup, ok := tgt["coverage_rmdup"].(map[string]interface{}); ok {
 				if custom, ok := rmdup["custom"].(map[string]interface{}); ok {
-					for _, thr := range []string{"200", "500", "3000", "10000"} {
+					for _, thr := range []string{"200", "500", "1000", "3000", "10000"} {
 						if v, ok := custom["gte_"+thr+"x"]; ok {
 							add("coverageGte"+thr+"x", v, "percent", "xamdst")
 						}

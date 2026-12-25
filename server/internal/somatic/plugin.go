@@ -60,8 +60,9 @@ func (*Plugin) TaskHooks(_ *octapp.CoreDeps) octtask.DomainHooks {
 	return TaskHooks{BaseHooks: octtask.BaseHooks{ProductName: model.SomaticProduct}}
 }
 
-// RegisterCLICommands registers maintenance and local import commands (`zhiji-server import-somatic`).
+// RegisterCLICommands registers maintenance and local import commands (`zhiji-server import-somatic`, `zhiji-server preview`).
 func (p *Plugin) RegisterCLICommands(cli *octapp.CLIRegistry) {
+	cli.Register("preview", runPreviewCommand)
 	cli.Register("import-somatic", func(args []string) error {
 		fs := flag.NewFlagSet("import-somatic", flag.ContinueOnError)
 		taskUUID := fs.String("task", "", "Target task UUID (auto-generated if omitted with --no-db or --create-task)")

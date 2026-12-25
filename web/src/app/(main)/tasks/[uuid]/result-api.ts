@@ -93,6 +93,7 @@ interface BackendPage<T> {
 }
 
 function n(value: unknown, fallback = 0): number {
+  if (typeof value === 'bigint') return Number(value);
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string' && value.trim() !== '') {
     const parsed = Number(value);
@@ -107,6 +108,7 @@ function n(value: unknown, fallback = 0): number {
 }
 
 function nullableNumber(value: unknown): number | null {
+	if (typeof value === 'bigint') return Number(value);
 	if (typeof value === 'number' && Number.isFinite(value)) return value;
 	if (typeof value === 'string' && value.trim() !== '') {
 		const parsed = Number(value);

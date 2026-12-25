@@ -6,6 +6,7 @@ import { TableViewControls, useTableView } from '@/components/shared/TableViewCo
 import { useBusinessPermissions } from '@/components/providers/BusinessPermissionProvider';
 import { useText } from '@/i18n/useText';
 import { focusVariant, getOncologyResultTable, pinVariant, queryOncologyParquetTable } from '../result-api';
+import { retainBrowserTable } from '@/lib/parquet-browser';
 import {
   oncologyColumnValue,
   oncologyParquetTables,
@@ -122,12 +123,21 @@ export function OncologyResultView({
       : null,
   );
   useEffect(() => {
-    setSomaticFilter(
-      oncologyParquetTables.has(tab)
-        ? createSomaticFilterPreset(tab as SomaticFilterTable, somaticMode, 'strict_default')
-        : null,
+    if (!oncologyParquetTables.has(tab)) {
+      setSomaticFilter(null);
+      return;
+    }
+    setSomaticFilter(prev =>
+      prev && prev.table === tab && prev.mode === somaticMode
+        ? prev
+        : createSomaticFilterPreset(tab as SomaticFilterTable, somaticMode, 'strict_default'),
     );
   }, [taskId, tab, somaticMode]);
+
+  useEffect(() => {
+    if (!isParquetBacked) return;
+    return retainBrowserTable(taskId, tab);
+  }, [isParquetBacked, taskId, tab]);
 
   const compiledWhere = useMemo(
     () => (somaticFilter ? compileSomaticFilter(somaticFilter) : undefined),
@@ -139,6 +149,7 @@ export function OncologyResultView({
   const [unfilteredCount, setUnfilteredCount] = useState<number | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -157,6 +168,7 @@ export function OncologyResultView({
     if (state !== 'ready') return;
     const controller = new AbortController();
     setFailed(false);
+    setErrorDetail(null);
     setLoading(true);
 
     if (isParquetBacked) {
@@ -181,8 +193,9 @@ export function OncologyResultView({
             setLoading(false);
           }
         })
-        .catch(() => {
+        .catch(parquetErr => {
           if (!controller.signal.aborted) {
+            console.error('[OncologyResultView] Browser Parquet query failed for', tab, parquetErr);
             // Fallback to JSON table if browser Parquet fails
             getOncologyResultTable(taskId, tab, controller.signal)
               .then(table => {
@@ -195,6 +208,7 @@ export function OncologyResultView({
               })
               .catch(() => {
                 if (!controller.signal.aborted) {
+                  setErrorDetail(parquetErr instanceof Error ? parquetErr.message : String(parquetErr));
                   setFailed(true);
                   setLoading(false);
                 }
@@ -211,8 +225,9 @@ export function OncologyResultView({
             setLoading(false);
           }
         })
-        .catch(() => {
+        .catch(err => {
           if (!controller.signal.aborted) {
+            setErrorDetail(err instanceof Error ? err.message : String(err));
             setFailed(true);
             setLoading(false);
           }
@@ -224,7 +239,9 @@ export function OncologyResultView({
   const label = (key: string) => t('oncologyResults.' + key);
   const display = (value: OncologyValue | undefined) => {
     if (value == null || value === '') return '—';
+    if (typeof value === 'bigint') return Number(value).toLocaleString(t.locale);
     if (typeof value === 'number') return value.toLocaleString(t.locale, { maximumFractionDigits: 6 });
+    if (typeof value !== 'string') return String(value);
     return value.startsWith('oncologyResults.') ? t(value) : value;
   };
   const tableColumns = [...config.columns, ...optionalColumns].map(id => ({
@@ -349,6 +366,7 @@ export function OncologyResultView({
       ) : failed ? (
         <div role="alert" className="rounded-lg border border-border-default bg-canvas-default p-6 text-sm text-fg-muted">
           <p>{label('loadError')}</p>
+          {errorDetail && <p className="mt-1 font-mono text-xs text-danger-fg">{errorDetail}</p>}
           <button
             type="button"
             className="mt-2 text-accent-fg hover:underline"

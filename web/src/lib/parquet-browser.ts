@@ -100,6 +100,7 @@ class BrowserTable {
                 : await fetch(url, { credentials: 'omit', signal: controller.signal });
             if ((response.status === 401 || response.status === 403) && retry) {
                 const next = await api.get<DatasetInfo>(this.base() + '/browser');
+                next.aliases ??= {};
                 if (next.dataset.dataVersion !== this.info.dataset.dataVersion || next.dataset.executionAttemptId !== this.info.dataset.executionAttemptId)
                     throw new LocalizedError("display.resultDatasetChangedRefreshThePage50375a");
                 this.info = next;
@@ -180,6 +181,7 @@ class BrowserTable {
                 return value;
             };
             this.info = await timed('authorization_ms', () => api.get<DatasetInfo>(this.base() + '/browser', { signal: this.lifecycle.signal }));
+            this.info.aliases ??= {};
             // Object transfer and WASM startup are independent. Attach all promises
             // immediately so failures are observed and close() aborts other downloads.
             const [parquet] = await Promise.all([
