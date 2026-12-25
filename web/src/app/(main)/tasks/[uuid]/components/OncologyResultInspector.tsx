@@ -17,29 +17,38 @@ const group = (title: string, ...fields: string[]): DetailGroup => ({ title, fie
 const layouts: Partial<Record<OncologyResultTab, DetailLayout>> = {
   'cnv-gene': {
     title: 'gene',
-    summary: ['event', 'tier', 'qc'],
+    summary: ['event', 'scope', 'qc'],
     sections: {
-      overview: [group('copyState', 'copies', 'majorCopies', 'minorCopies', 'loh'), group('affectedRegion', 'position', 'scope', 'geneCoverage', 'exons')],
-      annotation: [group('affectedRegion', 'position', 'transcript', 'exons', 'scope', 'geneCoverage'), group('provenance', 'database', 'cancer', 'evidence')],
-      evidence: [group('signal', 'logRatio', 'baf', 'supportingBins', 'segments'), group('provenance', 'purity', 'ploidy', 'method', 'qc')],
+      overview: [group('copyState', 'copies', 'expectedCn', 'logRatio', 'deltaVsGeneLog2', 'zScore', 'minorCopies', 'loh'), group('affectedRegion', 'position', 'cytoband', 'exonRange', 'affectedExons', 'affectedFraction', 'scope')],
+      annotation: [group('affectedRegion', 'position', 'transcript', 'cytoband', 'exonRange', 'scope'), group('provenance', 'database', 'cancer', 'evidence')],
+      evidence: [group('signal', 'logRatio', 'deltaVsGeneLog2', 'zScore', 'meanDepth', 'weightSum', 'supportingBins'), group('provenance', 'sampleSex', 'purity', 'ploidy', 'method', 'qc')],
+    },
+  },
+  'cnv-exon': {
+    title: 'gene',
+    summary: ['event', 'exonRange', 'scope', 'qc'],
+    sections: {
+      overview: [group('copyState', 'copies', 'expectedCn', 'logRatio', 'deltaVsGeneLog2', 'zScore'), group('affectedRegion', 'position', 'cytoband', 'exonRange', 'affectedExons', 'affectedFraction', 'scope')],
+      annotation: [group('affectedRegion', 'position', 'transcript', 'cytoband', 'exonRange', 'scope')],
+      evidence: [group('signal', 'logRatio', 'deltaVsGeneLog2', 'zScore', 'meanDepth', 'weightSum'), group('provenance', 'sampleSex', 'qc')],
     },
   },
   'cnv-chrom': {
     title: 'chromosome',
     summary: ['event', 'loh', 'qc'],
     sections: {
-      overview: [group('affectedRegion', 'interval', 'length', 'fraction'), group('copyState', 'copies', 'majorCopies', 'minorCopies', 'loh')],
+      overview: [group('affectedRegion', 'level', 'arm', 'interval', 'length', 'fraction'), group('copyState', 'copies', 'cnExact', 'expectedCn', 'minorCopies', 'loh')],
       annotation: [group('affectedRegion', 'chromosome', 'interval', 'length', 'scope'), group('provenance', 'cancer', 'database')],
-      evidence: [group('signal', 'logRatio', 'baf', 'segmentCount', 'supportingBins', 'segments'), group('provenance', 'purity', 'ploidy', 'method', 'qc')],
+      evidence: [group('signal', 'logRatio', 'probes', 'depth', 'weight', 'supportingBins'), group('provenance', 'purity', 'ploidy', 'method', 'qc')],
     },
   },
   fusion: {
-    title: 'gene5',
-    summary: ['source', 'frame', 'confidence'],
+    title: 'fusionName',
+    summary: ['svClass', 'eventType', 'frame', 'filter'],
     sections: {
-      overview: [group('fusionSupport', 'splitReads', 'spanningPairs', 'confidence', 'review')],
-      annotation: [group('functionalAnnotation', 'frame', 'domains', 'tier', 'database')],
-      evidence: [group('fusionSupport', 'splitReads', 'spanningPairs', 'confidence'), group('provenance', 'assaySample', 'source', 'method', 'qc')],
+      overview: [group('fusionSupport', 'af', 'uniqFrag', 'dp', 'srPeSc', 'meanMapq', 'spanBp', 'isReciprocal')],
+      annotation: [group('functionalAnnotation', 'orientationStatus', 'frame', 'frameDetail', 'ighRegion', 'ighMechanism', 'domains', 'tier')],
+      evidence: [group('fusionSupport', 'splitReads', 'spanningPairs', 'softClips', 'dupFrag', 'ambigFrag', 'depthA', 'depthB', 'meanMapq'), group('provenance', 'methods', 'techFlags', 'source', 'filter')],
     },
   },
   chemotherapy: {
@@ -87,7 +96,7 @@ function chromosomeGroups(segments: OncologyCNVSegment[] = []) {
     [chromosome, values.sort((a, b) => a.start - b.start || a.end - b.end)] as const);
 }
 
-export function OncologyResultInspector({ taskId, tab, row, referenceGenome, related, sourceLinks = [], onNavigate, onClose, historyRevision }: {
+export function OncologyResultInspector({ taskId, tab, row, referenceGenome, related, sourceLinks = [], onNavigate, onJumpReciprocal, onClose, historyRevision }: {
   taskId: string;
   tab: OncologyResultTab;
   row: OncologyResultRow;
@@ -95,6 +104,7 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
   related: Related[];
   sourceLinks?: { href: string; label: string }[];
   onNavigate: (link: Related) => void;
+  onJumpReciprocal?: (reciprocalEventId: string) => void;
   onClose: () => void;
   historyRevision: number;
 }) {
@@ -122,7 +132,14 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
       <dd className="min-w-0 break-words text-fg-default">{render(value(key))}</dd>
     </div>)}
   </dl>;
-  const title = tab === 'fusion' ? render(value('gene5')) + ' → ' + render(value('gene3')) : render(value(layout.title));
+  const title = tab === 'fusion'
+    ? (value('fusionName') ? render(value('fusionName')) : render(value('gene5')) + ' → ' + render(value('gene3')))
+    : render(value(layout.title));
+  const isIgh = tab === 'fusion' && row.details?.isIghRearrangement === 'true';
+  const reciprocalId = tab === 'fusion' && row.details?.isReciprocalFlag === 'true' ? String(row.details?.reciprocalEventId ?? '') : '';
+  const exonAffected = Number(row.details?.affectedExonsCount ?? NaN);
+  const exonTotal = Number(row.details?.totalExons ?? NaN);
+  const showExonBar = (tab === 'cnv-gene' || tab === 'cnv-exon') && section === 'overview' && Number.isFinite(exonAffected) && Number.isFinite(exonTotal) && exonTotal > 0;
   const sections: InspectorSection[] = ['overview', 'annotation', 'evidence'];
   if (oncologyReviewTables.has(tab)) sections.push('history');
 
@@ -160,6 +177,23 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
     <div key={section} id={id + '-content'} role="tabpanel" aria-labelledby={id + '-' + section} className="yj-inspector-content">
       <div className="space-y-4">
         {section === 'history' && <ResultChangeHistory taskId={taskId} table={tab} rowId={row.id} active revision={historyRevision} />}
+        {isIgh && section === 'overview' && <section className="rounded-lg border border-purple-300 bg-purple-50/70 p-3 text-xs dark:border-purple-800 dark:bg-purple-950/40">
+          <p className="font-semibold text-purple-800 dark:text-purple-200">IGH 增强子劫持重排 ({render(value('ighRegion'))})</p>
+          {value('ighMechanism') && <p className="mt-0.5 text-fg-muted">{render(value('ighMechanism'))}</p>}
+        </section>}
+        {reciprocalId && onJumpReciprocal && section === 'overview' && <div className="flex items-center justify-between rounded-lg border border-border-default bg-canvas-subtle px-3 py-2 text-xs">
+          <span className="text-fg-muted">{label('isReciprocal')}: <strong className="font-mono text-fg-default">{reciprocalId}</strong></span>
+          <button type="button" onClick={() => onJumpReciprocal(reciprocalId)} className="inline-flex items-center gap-1 font-medium text-accent-fg hover:underline">
+            {label('jumpReciprocal')} <ArrowRight size={13} aria-hidden="true" />
+          </button>
+        </div>}
+        {showExonBar && <section className="rounded-lg border border-border-default p-3">
+          <div className="mb-1 flex items-center justify-between text-xs text-fg-muted">
+            <span>{label('exonRange')}: <strong className="text-fg-default">{render(value('exonRange'))}</strong></span>
+            <span className="tabular-nums">{exonAffected} / {exonTotal} exons ({((exonAffected / exonTotal) * 100).toFixed(1)}%)</span>
+          </div>
+          <meter className="block w-full" min={0} max={exonTotal} value={exonAffected} />
+        </section>}
         {showFraction && <section className="rounded-lg border border-border-default p-3">
           <p className="mb-1 text-xs text-fg-muted">{label('fraction')} · {render(fraction)}%</p>
           <meter className="block w-full" aria-label={label('fraction')} min={0} max={100} value={fraction} />
@@ -168,9 +202,9 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
           <h4 className="text-sm font-semibold">{detail('breakpoints')}</h4>
           <div className="grid grid-cols-2 gap-2">
             {(['5', '3'] as const).map(side => <div key={side} className="min-w-0 rounded-lg border border-border-default px-2.5 py-2">
-              <p className="text-xs text-fg-muted">{side}′</p>
+              <p className="text-xs text-fg-muted">{side}′ {value('cytoband' + side) ? `· ${render(value('cytoband' + side))}` : ''}</p>
               <p className="break-words font-semibold text-accent-fg">{render(value('gene' + side))}</p>
-              {renderFields(['exon', 'breakpoint', 'transcript', 'strand'].map(key => key + side).filter(visible))}
+              {renderFields(['exon', 'breakpoint', 'transcript', 'strand', 'consequence'].map(key => key + side).filter(visible))}
             </div>)}
           </div>
         </section>}

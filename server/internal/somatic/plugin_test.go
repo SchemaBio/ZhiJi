@@ -23,8 +23,8 @@ func TestPluginIdentityAndDefaults(t *testing.T) {
 	if defaults.Product != "somatic" || defaults.JWTIssuer != "zhiji" || defaults.TemplateDir != config.DefaultTemplateDir {
 		t.Fatalf("unexpected defaults: %+v", defaults)
 	}
-	if len(plugin.Models()) != 1 {
-		t.Fatalf("expected 1 somatic model, got %d", len(plugin.Models()))
+	if len(plugin.Models()) != len(model.SomaticModels()) || len(plugin.Models()) < 6 {
+		t.Fatalf("expected >=6 somatic models, got %d", len(plugin.Models()))
 	}
 	if len(plugin.Permissions()) != len(model.BusinessPermissions) {
 		t.Fatalf("expected %d permissions, got %d", len(model.BusinessPermissions), len(plugin.Permissions()))
@@ -33,9 +33,14 @@ func TestPluginIdentityAndDefaults(t *testing.T) {
 
 func TestSomaticProfileAndTaskHooks(t *testing.T) {
 	profile := NewResultProfile()
-	for _, table := range []string{"snv-indel", "cnv-gene", "cnv-chrom", "fusion", "chemotherapy", "hotspot", "biomarkers", "neoantigen", "qc"} {
+	for _, table := range []string{"snv-indel", "cnv-gene", "cnv-exon", "cnv-chrom", "fusion", "chemotherapy", "hotspot", "biomarkers", "neoantigen", "germline", "qc"} {
 		if err := profile.ValidateTable(table); err != nil {
 			t.Fatalf("expected table %q to be allowed: %v", table, err)
+		}
+	}
+	for _, numField := range []string{"TLOD", "tlod", "NLOD", "NALOD", "POPAF", "Z_Score", "CN_Exact", "Delta_Vs_Gene_Log2", "Uniq_Frag", "Mean_MAPQ", "Span_BP"} {
+		if !profile.IsNumeric(numField) {
+			t.Fatalf("expected field %q to be recognized as numeric", numField)
 		}
 	}
 	for _, disallowed := range []string{"str", "mei", "roh", "upd", "mt"} {
@@ -106,6 +111,11 @@ func TestRouterEndpointsAndAuthGuards(t *testing.T) {
 		"/api/v1/projects",
 		"/api/v1/samples",
 		"/api/v1/tasks",
+		"/api/v1/tasks/demo/results/context",
+		"/api/v1/tasks/demo/results/parquet/snv-indel",
+		"/api/v1/tasks/demo/results/oncology/biomarkers",
+		"/api/v1/tasks/demo/results/tables/snv-indel/views",
+		"/api/v1/tasks/demo/results/igv",
 	} {
 		t.Run("requires auth on "+path, func(t *testing.T) {
 			rec := httptest.NewRecorder()

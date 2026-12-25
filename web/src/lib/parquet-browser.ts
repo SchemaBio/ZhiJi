@@ -42,6 +42,7 @@ interface Changes {
 export interface BrowserPage {
     items: Record<string, unknown>[];
     total: number;
+    unfilteredTotal?: number;
     rowCount: number;
     columns: string[];
     columnTypes: Record<string, 'text' | 'number' | 'enum' | 'boolean'>;
@@ -241,17 +242,21 @@ class BrowserTable {
             timings.parquet_materialize_ms = Math.round(performance.now() - materializeStarted);
             const baselineStarted = performance.now();
             await this.conn.query('CREATE TABLE overlays(row_id VARCHAR PRIMARY KEY,payload JSON, version BIGINT); CREATE TABLE automatic(row_id VARCHAR PRIMARY KEY,baseline JSON)');
-            const evaluated=await assessTask(this.task,(context,table,consume,signal)=>this.readAssessmentRows(context,table,consume,signal),this.lifecycle.signal);
-            check(this.lifecycle.signal);
-            const baseline=evaluated.filter(row=>row.table===this.table);
-            // Cancellation leaves the validated source and saved adjustments readable.
-            // No partial automatic baseline is published or applied.
-            if(assessmentStatus(this.task)?.state!=='cancelled' && baseline.length!==count)throw new LocalizedError("display.fullAssessmentDoesNotMatchTheCurrentf2f88b");
-            for(let offset=0;offset<baseline.length;offset+=2000){
-                await this.db.registerFileBuffer('automatic.jsonl',new TextEncoder().encode(baseline.slice(offset,offset+2000).map(row=>JSON.stringify(row)).join('\n')));
-                await this.conn.query("INSERT INTO automatic SELECT rowId, assessment FROM read_json('automatic.jsonl',columns={rowId:'VARCHAR',assessment:'JSON'},format='newline_delimited')");
-                await this.db.dropFile('automatic.jsonl');
-                await new Promise(resolve=>setTimeout(resolve,0));
+            const skipGermlineAssessment = this.info.dataset.automaticAssessmentProfile === 'somatic-none'
+                || ['cnv-gene', 'cnv-chrom', 'fusion'].includes(this.table);
+            if (!skipGermlineAssessment) {
+                const evaluated=await assessTask(this.task,(context,table,consume,signal)=>this.readAssessmentRows(context,table,consume,signal),this.lifecycle.signal);
+                check(this.lifecycle.signal);
+                const baseline=evaluated.filter(row=>row.table===this.table);
+                // Cancellation leaves the validated source and saved adjustments readable.
+                // No partial automatic baseline is published or applied.
+                if(assessmentStatus(this.task)?.state!=='cancelled' && baseline.length!==count)throw new LocalizedError("display.fullAssessmentDoesNotMatchTheCurrentf2f88b");
+                for(let offset=0;offset<baseline.length;offset+=2000){
+                    await this.db.registerFileBuffer('automatic.jsonl',new TextEncoder().encode(baseline.slice(offset,offset+2000).map(row=>JSON.stringify(row)).join('\n')));
+                    await this.conn.query("INSERT INTO automatic SELECT rowId, assessment FROM read_json('automatic.jsonl',columns={rowId:'VARCHAR',assessment:'JSON'},format='newline_delimited')");
+                    await this.db.dropFile('automatic.jsonl');
+                    await new Promise(resolve=>setTimeout(resolve,0));
+                }
             }
             timings.assessment_materialize_ms = Math.round(performance.now() - baselineStarted);
             await timed('adjustment_sync_ms', () => this.sync(true));
@@ -394,7 +399,7 @@ class BrowserTable {
                 return row;
             });
             check(signal);
-            const page = { items: result.map(row => this.normalize(row)), total, rowCount: this.info.dataset.rows, columns: [...new Set([...this.raw, ...OVERLAY_FIELDS.filter(field => field !== 'reviewed')])].sort(), columnTypes: Object.fromEntries([...this.raw, ...OVERLAY_FIELDS.filter(field => field !== 'reviewed')].map(s => [s, fieldType(s)])), columnAliases: this.info.aliases, fieldProfileVersion: 'parquet-fields-v2', version: this.info.dataset.dataVersion, attemptId: this.info.dataset.executionAttemptId, offset, limit };
+            const page = { items: result.map(row => this.normalize(row)), total, unfilteredTotal: this.info.dataset.rows, rowCount: this.info.dataset.rows, columns: [...new Set([...this.raw, ...OVERLAY_FIELDS.filter(field => field !== 'reviewed')])].sort(), columnTypes: Object.fromEntries([...this.raw, ...OVERLAY_FIELDS.filter(field => field !== 'reviewed')].map(s => [s, fieldType(s)])), columnAliases: this.info.aliases, fieldProfileVersion: 'parquet-fields-v2', version: this.info.dataset.dataVersion, attemptId: this.info.dataset.executionAttemptId, offset, limit };
             if (this.pages.size >= 20)
                 this.pages.delete(this.pages.keys().next().value!);
             this.pages.set(key, page);
@@ -420,7 +425,7 @@ class BrowserTable {
             row.alleleFrequency = source.Sample_VAF;
             row.vaf = source.VAF;
         }
-        if (this.table === 'cnv-segment' || this.table === 'cnv-exon') {
+        if (this.table === 'cnv-segment' || this.table === 'cnv-exon' || this.table === 'cnv-gene' || this.table === 'cnv-chrom' || this.table === 'fusion') {
             row.annotationValues = Object.fromEntries(this.raw.map(s => [s, source[s]]));
             row.cnvClassification=auto.cnvClassification;
             row.cnvScore=auto.cnvScore;

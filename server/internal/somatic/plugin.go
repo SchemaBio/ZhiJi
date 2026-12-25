@@ -1,19 +1,30 @@
 package somatic
 
 import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	octapp "github.com/SchemaBio/Octopus/pkg/app"
 	octconfig "github.com/SchemaBio/Octopus/pkg/config"
+	"github.com/SchemaBio/Octopus/pkg/coremodel"
+	octdb "github.com/SchemaBio/Octopus/pkg/database"
 	"github.com/SchemaBio/Octopus/pkg/middleware"
 	octengine "github.com/SchemaBio/Octopus/pkg/resultengine"
 	octtask "github.com/SchemaBio/Octopus/pkg/taskengine"
 	"github.com/SchemaBio/ZhiJi/server/internal/config"
 	"github.com/SchemaBio/ZhiJi/server/internal/handler"
 	"github.com/SchemaBio/ZhiJi/server/internal/model"
+	"github.com/SchemaBio/ZhiJi/server/internal/service"
 	"github.com/SchemaBio/ZhiJi/server/internal/workflow"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // Plugin registers the ZhiJi somatic oncology backend onto the Octopus kernel.
@@ -47,6 +58,79 @@ func (*Plugin) ResultProfile() octengine.DomainProfile {
 
 func (*Plugin) TaskHooks(_ *octapp.CoreDeps) octtask.DomainHooks {
 	return TaskHooks{BaseHooks: octtask.BaseHooks{ProductName: model.SomaticProduct}}
+}
+
+// RegisterCLICommands registers maintenance and local import commands (`zhiji-server import-somatic`).
+func (p *Plugin) RegisterCLICommands(cli *octapp.CLIRegistry) {
+	cli.Register("import-somatic", func(args []string) error {
+		fs := flag.NewFlagSet("import-somatic", flag.ContinueOnError)
+		taskUUID := fs.String("task", "", "Target task UUID (auto-generated if omitted with --no-db or --create-task)")
+		summaryPath := fs.String("summary", "", "Path to schema-somatic summary.json")
+		outDir := fs.String("out-dir", "", "Directory to store generated Parquet and JSON artifacts")
+		gencodeBed := fs.String("gencode-bed", "", "Optional Gencode.<assembly>.cnvkit.target.bed fallback")
+		assembly := fs.String("assembly", "", "Reference assembly override (hg19 or hg38)")
+		noDB := fs.Bool("no-db", false, "Skip database persistence (only write Parquet/JSON files)")
+		createTask := fs.Bool("create-task", false, "Create task record in DB if it does not yet exist")
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		if strings.TrimSpace(*summaryPath) == "" {
+			return fmt.Errorf("--summary is required")
+		}
+		if strings.TrimSpace(*taskUUID) == "" {
+			*taskUUID = uuid.NewString()
+		}
+
+		var gormDB *gorm.DB
+		if !*noDB {
+			cfg := config.Load()
+			db, err := octdb.Open(cfg.Database, cfg.Server.Mode)
+			if err != nil {
+				return fmt.Errorf("connect database: %w", err)
+			}
+			gormDB = db
+			mig := &octdb.Migrator{Models: append(coremodel.CoreModels(), p.Models()...)}
+			if err := mig.Run(gormDB); err != nil {
+				return fmt.Errorf("auto-migrate: %w", err)
+			}
+			if *createTask {
+				var existing coremodel.Task
+				if err := gormDB.Where("id = ? OR uuid = ?", *taskUUID, *taskUUID).First(&existing).Error; err != nil {
+					tRec := coremodel.Task{
+						ID:                 *taskUUID,
+						UUID:               *taskUUID,
+						Name:               "Imported Somatic Task " + (*taskUUID)[:8],
+						Template:           "tumor_paired",
+						Pipeline:           "builtin-tumor-paired-hg19",
+						PipelineVersion:    "v0.0.1",
+						Executor:           coremodel.ExecutorLocal,
+						InputJSON:          "{}",
+						Status:             coremodel.TaskStatusPendingInterpretation,
+						ExecutionAttemptID: *taskUUID,
+						Product:            model.SomaticProduct,
+					}
+					if err := gormDB.Create(&tRec).Error; err != nil {
+						return fmt.Errorf("create task: %w", err)
+					}
+				}
+			}
+		}
+
+		rep, err := service.ImportSomaticSummary(context.Background(), gormDB, service.ImportOptions{
+			TaskUUID:       *taskUUID,
+			SummaryPath:    *summaryPath,
+			OutputDir:      *outDir,
+			GencodeBedPath: *gencodeBed,
+			Assembly:       *assembly,
+			AttemptID:      *taskUUID,
+		})
+		if err != nil {
+			return err
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(rep)
+	})
 }
 
 // RegisterRoutes mounts ZhiJi's clean somatic API routes onto /api/v1 using
@@ -140,8 +224,9 @@ func (*Plugin) RegisterRoutes(_ *gin.Engine, v1 *gin.RouterGroup, deps *octapp.C
 		samples.DELETE("/:id", sampleHandler.Delete)
 	}
 
-	// Somatic tasks
+	// Somatic tasks and interpretation results
 	taskHandler := handler.NewTaskHandler(deps)
+	resultHandler := handler.NewResultHandler(deps)
 	tasks := v1.Group("/tasks")
 	tasks.Use(authMW)
 	{
@@ -150,6 +235,41 @@ func (*Plugin) RegisterRoutes(_ *gin.Engine, v1 *gin.RouterGroup, deps *octapp.C
 		tasks.POST("", taskHandler.Create)
 		tasks.PUT("/:id", taskHandler.Update)
 		tasks.DELETE("/:id", taskHandler.Delete)
+		tasks.GET("/:id/sample", resultHandler.GetTaskSample)
+
+		// Result interpretation routes
+		results := tasks.Group("/:id/results")
+		{
+			results.POST("/import", resultHandler.ImportSummary)
+			results.GET("/context", resultHandler.GetContext)
+			results.GET("/qc", resultHandler.GetQC)
+			results.GET("/oncology/:tab", resultHandler.GetOncologyTab)
+
+			// Parquet query & browser DuckDB-Wasm endpoints
+			results.GET("/parquet/:table", resultHandler.GetBrowserDataset)
+			results.POST("/parquet/:table/query", resultHandler.QueryParquet)
+			results.GET("/tables/:table/browser", resultHandler.GetBrowserDataset)
+			results.GET("/tables/:table/browser/file", resultHandler.GetBrowserFile)
+			results.GET("/tables/:table/adjustments", resultHandler.GetBrowserAdjustments)
+			results.POST("/tables/:table/query", resultHandler.QueryParquet)
+
+			// Saved filter presets / views
+			results.GET("/tables/:table/views", resultHandler.ListSavedViews)
+			results.POST("/tables/:table/views", resultHandler.SaveView)
+			results.DELETE("/tables/:table/views/:viewId", resultHandler.DeleteSavedView)
+
+			// Row-level review overlays & audit history
+			results.GET("/rows/:table/:rowId", resultHandler.GetRowAdjustment)
+			results.PUT("/rows/:table/:rowId", resultHandler.SaveRowAdjustment)
+			results.PUT("/rows/:table/:rowId/focus", resultHandler.SaveRowAdjustment)
+			results.GET("/rows/:table/:rowId/history", resultHandler.GetRowHistory)
+
+			// IGV alignment & variant tracks
+			results.GET("/igv", resultHandler.GetIGVSession)
+			results.POST("/igv/urls", resultHandler.GetIGVTrackURLs)
+			results.GET("/igv/file", resultHandler.ServeIGVFile)
+			results.GET("/igv/snapshot", resultHandler.GetIGVSnapshot)
+		}
 	}
 
 	return nil

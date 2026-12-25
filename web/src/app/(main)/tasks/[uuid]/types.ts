@@ -96,6 +96,7 @@ export interface QCMemberSummary {
   genderComparison?: string;
   sexMethod?: string;
   contaminationStatus?: 'pass' | 'warning' | 'indeterminate' | 'notRun';
+  fingerprintHash?: string;
   sryCutoff?: number;
   memberId: string;
   memberRole: string;
@@ -112,6 +113,7 @@ export interface ResultMember {
 
 export interface ResultCount {
   total: number;
+  filteredTotal?: number;
   reviewed: number;
   focused: number;
 }
@@ -124,6 +126,7 @@ export interface QCPairConcordance {
 }
 
 export interface ResultContext {
+  mode?: 'tumor_paired' | 'tumor_single' | string;
   qcPairConcordance?: QCPairConcordance;
   oncology?: Partial<Record<OncologyResultTab, OncologyResultSummary>>;
  kinship?: {status: 'ready'|'pending'|'empty'|'unavailable'|'invalid';source: string;pairs: Array<{sampleA:string;sampleB:string;relatedness:number;pedigreeRelatedness:number;ibs0:number;ibs2:number;sites:number;pedigreeParents:boolean;predictedParents:boolean;parentError:boolean;sampleDuplicationError:boolean}>};
@@ -311,6 +314,31 @@ export interface SNVIndel extends VariantReviewStatus {
   omimId?: string;               // OMIM ID
   diseaseAssociation?: string;   // 疾病关联
   inheritanceMode?: string;      // 遗传模式
+  // 体细胞扩展指标 (schema-somatic)
+  filter?: string;
+  tlod?: number;
+  nlod?: number;
+  nalod?: number;
+  popaf?: number;
+  ecnth?: number;
+  pon?: boolean;
+  isHotspot?: boolean;
+  isMultiallelic?: boolean;
+  isPrimaryAlt?: boolean;
+  tumorAf?: number;
+  tumorAltAd?: number;
+  tumorRefAd?: number;
+  tumorDp?: number;
+  normalAf?: number;
+  normalAltAd?: number;
+  normalRefAd?: number;
+  normalDp?: number;
+  normalArtifactRatio?: number;
+  strandBiasP?: number;
+  impact?: string;
+  cytoband?: string;
+  exon?: string;
+  intron?: string;
 }
 
 // ============ CNV变异(片段级别) ============
@@ -501,6 +529,7 @@ export interface TableFilterState {
   searchQuery: string;
   filters: Record<string, string | string[]>;
   columnFilters?: Array<{ column: string; operator: 'contains' | 'not_contains' | 'equals' | 'in' | 'gt' | 'gte' | 'lt' | 'lte' | 'between' | 'is_missing' | 'is_not_missing'; value?: string | string[] }>;
+  somaticWhere?: import('@/lib/somatic-filters/types').SomaticWhereNode;
   sortColumn?: string;
   sortDirection?: 'asc' | 'desc';
   page: number;
@@ -521,6 +550,7 @@ export const DEFAULT_FILTER_STATE: TableFilterState = {
 export interface PaginatedResult<T> {
   data: T[];
   total: number;
+  unfilteredTotal?: number;
   page: number;
   pageSize: number;
   columns?: string[];

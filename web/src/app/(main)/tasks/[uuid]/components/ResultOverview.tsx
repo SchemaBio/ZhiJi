@@ -25,7 +25,7 @@ const TYPE_LABELS: Array<{ key: string; label: string; tab: TabType }> = [
 ];
 
 // Count variant records. Coverage targets, biomarkers and predictions have their own result units.
-const ONCOLOGY_COUNT_TABS = new Set<TabType>(['snv-indel', 'cnv-gene', 'fusion', 'cnv-chrom', 'germline']);
+const ONCOLOGY_COUNT_TABS = new Set<TabType>(['snv-indel', 'cnv-gene', 'cnv-exon', 'fusion', 'cnv-chrom', 'germline']);
 
 function stateDescription(context: ResultContext, t: TextTranslator = chineseText) {
   switch (context.state) {
@@ -50,23 +50,37 @@ export function ResultOverview({ context, onNavigate, sample, snapshot = [], onc
   const counts = modules.map(item => {
     const unqueried = Boolean(context.parquet?.available && context.parquet.tables.includes(item.key) && !context.parquet.preparedTables.includes(item.key));
     const summary = isOncologyResultTab(item.tab) ? context.oncology?.[item.tab] : undefined;
-    const count = context.types[item.key] ?? (summary?.state === 'ready' && typeof summary.total === 'number' ? { total: summary.total, focused: undefined } : undefined);
+    const count = context.types[item.key] ?? (summary?.state === 'ready' && typeof summary.total === 'number' ? { total: summary.total, filteredTotal: summary.filteredTotal, focused: undefined } : undefined);
     const status = summary && summary.state !== 'ready' ? t('oncologyResults.' + summary.state) : undefined;
     const known = Boolean(count) && !unqueried && !status;
     return { ...item, count, known, status: status ?? (unqueried ? t("tasks.awaitingQuery800bbc") : !count ? t("history.notProvided071fb2") : count.total === 0 ? t("tasks.noDetectionsc68a8a") : t("tasks.loadedb19bae")) };
   });
+  const hasFilteredBreakdown = Boolean(oncologyTabs) && counts.some(item => typeof item.count?.filteredTotal === 'number');
+  const effectiveDisplayCount = (item: typeof counts[number], key: 'total' | 'focused') => {
+    if (key === 'total' && typeof item.count?.filteredTotal === 'number') return item.count.filteredTotal;
+    return item.count?.[key];
+  };
   const value = (item: typeof counts[number], key: 'total' | 'focused') => {
-    const amount = item.count?.[key];
-    return item.known && typeof amount === 'number' && Number.isFinite(amount) ? amount.toLocaleString(t.locale) : '—';
+    const amount = effectiveDisplayCount(item, key);
+    if (!item.known || typeof amount !== 'number' || !Number.isFinite(amount)) return '—';
+    if (key === 'total' && hasFilteredBreakdown && typeof item.count?.filteredTotal === 'number' && typeof item.count?.total === 'number') {
+      return `${item.count.filteredTotal.toLocaleString(t.locale)} / ${item.count.total.toLocaleString(t.locale)}`;
+    }
+    return amount.toLocaleString(t.locale);
   };
   const rows = [
-    [t("tasks.resultTypec76229"), t("tasks.detectionCount853e60"), t("tasks.focus6c4cc0"), t("tasks.dataStatusf024b4")],
+    [t("tasks.resultTypec76229"), hasFilteredBreakdown ? t("oncologyQc.filteredVsUnfiltered") : t("tasks.detectionCount853e60"), t("tasks.focus6c4cc0"), t("tasks.dataStatusf024b4")],
     ...counts.map(item => [t(item.label), value(item, 'total'), value(item, 'focused'), item.status]),
   ];
   const allKnown = counts.length > 0 && counts.every(item => item.known);
   const loaded = counts.filter(item => item.known);
-  const loadedTotal = (key: 'total' | 'focused') => loaded.length && loaded.every(item => Number.isFinite(item.count?.[key])) ? loaded.reduce((sum, item) => sum + (item.count?.[key] ?? 0), 0).toLocaleString(t.locale) : '—';
-  const totals = (['total', 'focused'] as const).map(key => allKnown ? loadedTotal(key) : '—');
+  const loadedTotal = (key: 'total' | 'focused') => loaded.length && loaded.every(item => Number.isFinite(effectiveDisplayCount(item, key))) ? loaded.reduce((sum, item) => sum + (effectiveDisplayCount(item, key) ?? 0), 0).toLocaleString(t.locale) : '—';
+  const loadedRawTotal = () => loaded.length && loaded.every(item => Number.isFinite(item.count?.total)) ? loaded.reduce((sum, item) => sum + (item.count?.total ?? 0), 0).toLocaleString(t.locale) : '—';
+  const totals = (['total', 'focused'] as const).map(key => {
+    if (!allKnown) return '—';
+    if (key === 'total' && hasFilteredBreakdown) return `${loadedTotal('total')} / ${loadedRawTotal()}`;
+    return loadedTotal(key);
+  });
   rows.push([t("tasks.total92bcbf"), ...totals, allKnown ? t("tasks.completeStatistics44af69") : t("tasks.someDataNotReady796729")]);
 
   return (

@@ -35,10 +35,21 @@ import { VariantTypeBadge } from './VariantTypeBadge';
 import { filterableColumns, resultColumnLabels } from './ResultColumnFilter';
 import { ParquetColumnFilterBar } from './ParquetColumnFilterBar';
 import { ChromosomeFilter } from './ChromosomeFilter';
+import { SomaticFilterToolbar } from './SomaticFilterToolbar';
+import {
+  compileSomaticFilter,
+  createSomaticFilterPreset,
+  describeFilterTag,
+  splitFilterTags,
+  type SomaticAnalysisMode,
+  type SomaticFilterState,
+} from '@/lib/somatic-filters';
 
 interface SNVIndelTabProps {
   taskId: string;
   table?: 'snv-indel' | 'hotspot' | 'germline';
+  somatic?: boolean;
+  somaticMode?: SomaticAnalysisMode;
   permissions?: import('../types').ResultContext['permissions'];
   onNavigate?: (tab: 'snv-indel', row: string, locus: SNVResultLocus) => void;
   linkedVariantId?: string | null;
@@ -51,6 +62,8 @@ interface SNVIndelTabProps {
 export function SNVIndelTab({
   taskId,
   table = 'snv-indel',
+  somatic = false,
+  somaticMode = 'pair',
   permissions,
   onNavigate,
   linkedVariantId,
@@ -62,6 +75,17 @@ export function SNVIndelTab({
   const t = useText();
   const { hasPermission } = useBusinessPermissions();
   const supplemental = table !== 'snv-indel';
+  const useSomaticEngine = somatic && table === 'snv-indel';
+  const [somaticFilter, setSomaticFilter] = React.useState<SomaticFilterState>(() =>
+    createSomaticFilterPreset('snv-indel', somaticMode, 'strict_default'),
+  );
+  React.useEffect(() => {
+    setSomaticFilter(createSomaticFilterPreset('snv-indel', somaticMode, 'strict_default'));
+  }, [taskId, somaticMode]);
+  const compiledSomaticWhere = React.useMemo(
+    () => (useSomaticEngine ? compileSomaticFilter(somaticFilter) : undefined),
+    [useSomaticEngine, somaticFilter],
+  );
   const allowMarks = !supplemental || hasPermission('interpretation_reports.manage');
   const tableView = useTableView();
   const [internalFilterState, setInternalFilterState] = React.useState<TableFilterState>(DEFAULT_FILTER_STATE);
@@ -191,8 +215,11 @@ export function SNVIndelTab({
       setLoading(true);
 		setRequestError(null);
 		try {
+			const effectiveState: TableFilterState = useSomaticEngine
+        ? { ...filterState, somaticWhere: compiledSomaticWhere }
+        : filterState;
 			const data = table === 'snv-indel'
-        ? await getSNVIndels(taskId, filterState, controller.signal)
+        ? await getSNVIndels(taskId, effectiveState, controller.signal)
         : pageOncologyVariants(await getOncologyResultTable(taskId, table, controller.signal), filterState, selectedGeneList?.genes);
 			if (!controller.signal.aborted) setResult(data);
 		} catch (cause) {
@@ -203,7 +230,7 @@ export function SNVIndelTab({
     }
 		void loadData();
 		return () => controller.abort();
-  }, [taskId, table, filterState, reloadToken, selectedGeneList]);
+  }, [taskId, table, filterState, compiledSomaticWhere, useSomaticEngine, reloadToken, selectedGeneList]);
 
   // 处理搜索
   // 处理排序
@@ -356,34 +383,144 @@ export function SNVIndelTab({
       width: 80,
       align: 'center',
     },
-    ...snvSampleColumns(family ?? Boolean(result?.columns?.some(field => /_(father|mother)$/.test(field)) || sortedData.some(row => row.father || row.mother)), t),
-    {
-      id: 'depth',
-      header: t("tasks.deptha1128a"),
-      accessor: (row) => Number.isFinite(row.depth) ? row.depth + 'X' : '—',
-      width: 70,
-      align: 'center',
-      sortable: true,
-    },
+    ...(useSomaticEngine ? [
+      {
+        id: 'filter',
+        header: 'FILTER',
+        accessor: (row: SNVIndel) => {
+          const tags = splitFilterTags(row.filter || 'PASS');
+          const isPass = tags.length === 0 || (tags.length === 1 && tags[0] === 'PASS');
+          const reasonHint = isPass
+            ? 'PASS'
+            : tags.map(tag => `${tag}: ${describeFilterTag(tag)}`).join(' · ');
+          return (
+            <HoverHint content={reasonHint}>
+              <span className="inline-flex flex-wrap items-center justify-center gap-1">
+                <Tag variant={isPass ? 'success' : 'neutral'}>
+                  {isPass ? 'PASS' : tags[0] + (tags.length > 1 ? ` +${tags.length - 1}` : '')}
+                </Tag>
+                {row.isHotspot && <Tag variant="warning">Hotspot</Tag>}
+              </span>
+            </HoverHint>
+          );
+        },
+        width: 130,
+        align: 'center' as const,
+        sortable: true,
+      },
+      {
+        id: 'tumorAf',
+        header: 'Tumor AF / AD / DP',
+        accessor: (row: SNVIndel) => {
+          const af = row.tumorAf ?? row.alleleFrequency;
+          const afText = af !== undefined && Number.isFinite(af) ? `${(af * 100).toFixed(2)}%` : '—';
+          const adText = row.tumorAltAd !== undefined && row.tumorDp !== undefined ? `${row.tumorAltAd}/${row.tumorDp}` : (Number.isFinite(row.depth) ? `${row.depth}X` : '—');
+          return (
+            <div className="flex flex-col items-center font-mono text-xs tabular-nums">
+              <span className="font-semibold text-accent-fg">{afText}</span>
+              <span className="text-[11px] text-fg-muted">{adText}</span>
+            </div>
+          );
+        },
+        width: 135,
+        align: 'center' as const,
+        sortable: true,
+      },
+      ...(somaticMode === 'pair' ? [{
+        id: 'normalAf',
+        header: 'Normal AF / AD / DP',
+        accessor: (row: SNVIndel) => {
+          const af = row.normalAf;
+          const afText = af !== undefined && Number.isFinite(af) ? `${(af * 100).toFixed(2)}%` : '—';
+          const adText = row.normalAltAd !== undefined && row.normalDp !== undefined ? `${row.normalAltAd}/${row.normalDp}` : '—';
+          const warn = row.normalArtifactRatio !== undefined && row.normalArtifactRatio >= 0.2 && (row.normalAltAd ?? 0) >= 2;
+          return (
+            <HoverHint content={row.normalArtifactRatio !== undefined ? `Normal/Tumor AF = ${row.normalArtifactRatio.toFixed(3)}` : undefined}>
+              <div className={`flex flex-col items-center font-mono text-xs tabular-nums ${warn ? 'text-warning-fg' : ''}`}>
+                <span>{afText}</span>
+                <span className="text-[11px] text-fg-muted">{adText}</span>
+              </div>
+            </HoverHint>
+          );
+        },
+        width: 135,
+        align: 'center' as const,
+        sortable: true,
+      }] : []),
+      {
+        id: 'tlod',
+        header: 'TLOD',
+        accessor: (row: SNVIndel) => (
+          <HoverHint content={[
+            row.nlod !== undefined ? `NLOD=${row.nlod.toFixed(2)}` : null,
+            row.nalod !== undefined ? `NALOD=${row.nalod.toFixed(2)}` : null,
+            row.popaf !== undefined ? `POPAF=${row.popaf.toFixed(2)}` : null,
+          ].filter(Boolean).join(' · ') || undefined}>
+            <span className="font-mono text-xs tabular-nums">{row.tlod !== undefined ? row.tlod.toFixed(1) : '—'}</span>
+          </HoverHint>
+        ),
+        width: 85,
+        align: 'center' as const,
+        sortable: true,
+      },
+      {
+        id: 'impact',
+        header: 'Impact',
+        accessor: (row: SNVIndel) => {
+          const imp = (row.impact || '').toUpperCase();
+          const variant = imp === 'HIGH' ? 'danger' : imp === 'MODERATE' ? 'warning' : imp === 'LOW' ? 'info' : 'neutral';
+          return imp ? <Tag variant={variant}>{imp}</Tag> : '—';
+        },
+        width: 100,
+        align: 'center' as const,
+        sortable: true,
+      },
+      {
+        id: 'consequence',
+        header: 'Consequence',
+        accessor: (row: SNVIndel) => <span className="block max-w-[160px] truncate text-xs" title={row.consequence}>{row.consequence || '—'}</span>,
+        width: 160,
+        align: 'center' as const,
+      },
+    ] : [
+      ...snvSampleColumns(family ?? Boolean(result?.columns?.some(field => /_(father|mother)$/.test(field)) || sortedData.some(row => row.father || row.mother)), t),
+      {
+        id: 'depth',
+        header: t("tasks.deptha1128a"),
+        accessor: (row: SNVIndel) => Number.isFinite(row.depth) ? row.depth + 'X' : '—',
+        width: 70,
+        align: 'center' as const,
+        sortable: true,
+      },
+    ]),
     {
       id: 'gnomadAF', header: t("tasks.gnomadOverallAf6abfe1"),
       accessor: row => formatPopulationFrequency(sourceAnnotation(row, 'GnomAD_AF', row.gnomadAF), t),
       width: 130, align: 'center', sortable: true,
     },
-    {
+    ...(useSomaticEngine ? [{
+      id: 'alphaMissenseScore',
+      header: 'AlphaMissense',
+      accessor: (row: SNVIndel) => row.alphaMissenseScore !== undefined
+        ? <span className="font-mono text-xs tabular-nums">{row.alphaMissenseScore.toFixed(3)}{row.alphaMissenseClass ? ` (${row.alphaMissenseClass})` : ''}</span>
+        : '—',
+      width: 130,
+      align: 'center' as const,
+      sortable: true,
+    }] : [{
       id: 'gnomadEasAF', header: t("tasks.gnomadEastAsianAfe9255d"),
-      accessor: row => formatPopulationFrequency(sourceAnnotation(row, 'GnomAD_AF_EAS', row.gnomadEasAF), t),
-      width: 130, align: 'center', sortable: true,
-    },
+      accessor: (row: SNVIndel) => formatPopulationFrequency(sourceAnnotation(row, 'GnomAD_AF_EAS', row.gnomadEasAF), t),
+      width: 130, align: 'center' as const, sortable: true,
+    }]),
     {
       id: 'clinvarSignificance', header: t("tasks.clinvarClinicalSignificance8d0200"),
       accessor: row => <ClinVarBadge value={sourceAnnotation(row, 'ClinVar_Sig', row.clinvarSignificance)} />,
       width: 240, minWidth: 200, maxWidth: 360, sortable: true,
     },
-    {
+    ...(!useSomaticEngine ? [{
       id: 'acmgClassification',
       header: t("tasks.acmgAssessment6a7cd5"),
-      accessor: (row) => {
+      accessor: (row: SNVIndel) => {
         const config = row.acmgClassification ? ACMG_CONFIG[row.acmgClassification] : undefined;
         const adopted = row.adoptedACMG?.source;
         const experimental = row.activeAcmgVersion === 'svcv4';
@@ -410,17 +547,17 @@ export function SNVIndelTab({
         </span></HoverHint>;
       },
       width: 100,
-      align: 'center',
+      align: 'center' as const,
       sortable: true,
     },
     {
       id: 'priorityScore',
       header: t('phenotype.priorityScore'),
-      accessor: row => <HoverHint content={t('phenotype.priorityHelp')}><span className="inline-flex flex-col items-center gap-1"><span className="font-mono tabular-nums">{row.automaticAcmg?.priorityScore??'—'}<span className="text-fg-muted"> / 100</span></span>{row.automaticAcmg?.phenotypeMatch&&<span className="text-xs text-fg-muted">{row.automaticAcmg.phenotypeMatch.gene} · {(row.automaticAcmg.phenotypeMatch.score*100).toFixed(1)}%</span>}{row.automaticAcmg?.criteria?.length ? <span className="text-xs text-fg-muted">ACMG: {row.automaticAcmg.score}</span> : null}</span></HoverHint>,
+      accessor: (row: SNVIndel) => <HoverHint content={t('phenotype.priorityHelp')}><span className="inline-flex flex-col items-center gap-1"><span className="font-mono tabular-nums">{row.automaticAcmg?.priorityScore??'—'}<span className="text-fg-muted"> / 100</span></span>{row.automaticAcmg?.phenotypeMatch&&<span className="text-xs text-fg-muted">{row.automaticAcmg.phenotypeMatch.gene} · {(row.automaticAcmg.phenotypeMatch.score*100).toFixed(1)}%</span>}{row.automaticAcmg?.criteria?.length ? <span className="text-xs text-fg-muted">ACMG: {row.automaticAcmg.score}</span> : null}</span></HoverHint>,
       width: 140,
-      align: 'center',
+      align: 'center' as const,
       sortable: true,
-    },
+    }] : []),
     {
       id: 'transcript',
       header: t("history.transcript96b6d7"),
@@ -457,6 +594,21 @@ export function SNVIndelTab({
   return (
     <div data-density={tableView.density} className={`variant-tab-panel yj-interpretation-panel flex h-full min-h-0 flex-col overflow-hidden ${detailPanelOpen ? 'yj-has-inspector' : ''}`}>
       <div className="yj-variant-toolbar">
+      {useSomaticEngine && (
+        <div className="mb-2">
+          <SomaticFilterToolbar
+            taskId={taskId}
+            state={somaticFilter}
+            onChange={(next) => {
+              setSomaticFilter(next);
+              setFilterState({ ...filterState, page: 1 });
+            }}
+            filteredTotal={result?.total}
+            unfilteredTotal={result?.unfilteredTotal}
+            loading={loading}
+          />
+        </div>
+      )}
       <ParquetColumnFilterBar taskId={taskId} table={table} columns={localizeDisplay(result?.columns ?? [], t)} columnTypes={result?.columnTypes} columnLabels={resultColumnLabels(columns, result, 'snv-indel', t)} state={filterState} onChange={setFilterState} viewControls={<TableViewControls columns={localizeDisplay(columns, t)} view={tableView} />} />
       {/* 工具栏 */}
       <div className="yj-variant-controls-row">
@@ -493,7 +645,8 @@ export function SNVIndelTab({
 
           <ActionButton action="refresh" iconOnly aria-label={t("tasks.refreshGeneLists40c56c")} variant="ghost" className="yj-tool-button shrink-0" type="button" onClick={async()=>{try{const lists=await getGeneLists();setGeneLists(lists);const selected=lists.find(x=>x.id===filterState.geneListId);if(filterState.geneListId&&!selected)throw new Error(t("tasks.selectedGeneListWasDeletedClearTheb1908d"));setFilterState({...filterState,geneListRevision:selected?.revision,page:1})}catch(e){setRequestError(e instanceof Error ? errorText(e, t):t("tasks.unableToLoadGeneListsa25a82"))}}}>{t("tasks.refreshGeneLists40c56c")}</ActionButton>
 
-          {/* ACMG筛选 */}
+          {/* ACMG筛选（仅遗传病模式显示） */}
+          {!useSomaticEngine && (
           <select
             value={(filterState.filters.acmgClassification as string) || ''}
             onChange={(e) => handleACMGFilter(e.target.value as ACMGClassification | '')}
@@ -504,6 +657,7 @@ export function SNVIndelTab({
               <option key={key} value={key}>{translateUI(config.label, t)}</option>
             ))}
           </select>
+          )}
         </div>
 
         {/* 统计信息 */}

@@ -276,6 +276,31 @@ export function OncologyQCCards({ context, sample, paired, annotationOnly }: {
       warning: status === 'warning',
     };
   });
+  const fingerprintMembers = members.map(member => {
+    const summary = context.qc.find(row => row.memberId === member.id);
+    return { member, hash: summary?.fingerprintHash };
+  }).filter(item => Boolean(item.hash));
+  const tumorFp = fingerprintMembers.find(item => item.member.role === 'tumor')?.hash;
+  const normalFp = fingerprintMembers.find(item => item.member.role === 'normal')?.hash;
+  const fingerprintRecords = fingerprintMembers.map(({ member, hash }) => {
+    let statusText = '—';
+    let warning = false;
+    if (showPair && tumorFp && normalFp) {
+      const matched = tumorFp === normalFp;
+      statusText = t('oncologyQc.pairStatus.' + (matched ? 'match' : 'mismatch'));
+      warning = !matched;
+    }
+    return {
+      id: member.id,
+      values: [
+        memberRoleLabel(member.role, t),
+        verificationMember(member, sample).label,
+        hash ?? '—',
+        statusText,
+      ],
+      warning,
+    };
+  });
   return <div className="yj-oncology-sample-cards">
     <SampleFamilyTable context={context} sample={sample} sexMethod={annotationOnly ? 'chrX' : 'sry'} oncology />
     {showPair && <QualitySummaryTable id="qc-pair-concordance" title={t('oncologyQc.pairTitle')}
@@ -284,6 +309,9 @@ export function OncologyQCCards({ context, sample, paired, annotationOnly }: {
     <QualitySummaryTable id="qc-contamination" title={t('oncologyQc.contaminationTitle')}
       columns={[t('tasks.memberc1ee9f'), t('history.sampleId6d686e'), t('oncologyQc.contaminationRate'), t('oncologyQc.method'), t('tasks.comparisond36792')]}
       records={contaminationRecords} />
+    {fingerprintRecords.length > 0 && <QualitySummaryTable id="qc-fingerprint" title={t('oncologyQc.fingerprintTitle')}
+      columns={[t('tasks.memberc1ee9f'), t('history.sampleId6d686e'), t('oncologyQc.fingerprintHash'), t('tasks.comparisond36792')]}
+      records={fingerprintRecords} />}
   </div>;
 }
 

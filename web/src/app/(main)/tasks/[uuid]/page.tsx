@@ -302,7 +302,9 @@ export default function AnalysisDetailPage() {
     }
     if (oncologyTabs?.some(tab => tab.id === activeTab) && isOncologyResultTab(activeTab)) {
       return <OncologyResultView key={activeTab + ':' + (activeRow ?? '')} taskId={uuid} tab={activeTab}
-        summary={resultContext?.oncology?.[activeTab] ?? (resultContext?.state === 'importing' ? { state: 'pending' } : undefined)}
+        summary={resultContext?.oncology?.[activeTab] ?? (resultContext?.parquet?.tables.includes(activeTab) ? { state: 'ready', total: resultContext?.types?.[activeTab]?.total, filteredTotal: resultContext?.types?.[activeTab]?.filteredTotal } : resultContext?.state === 'importing' ? { state: 'pending' } : undefined)}
+        somaticMode={isPairedOncologyTask(task, resultContext) ? 'pair' : 'tumor_only'}
+        parquetTables={resultContext?.parquet?.tables}
         activeRow={activeRow} referenceGenome={resultContext?.reference.declaredId} permissions={resultContext?.permissions} tabs={oncologyTabs} onNavigate={handleTabChange} />;
     }
     if (oncologyTabs && activeTab !== 'overview' && activeTab !== 'files' &&
@@ -318,7 +320,9 @@ export default function AnalysisDetailPage() {
           <SNVIndelTab
             taskId={uuid}
             linkedVariantId={activeRow}
-            family={task.template ? task.template === 'trio' || Boolean(task.trioMembers?.length) : undefined}
+            somatic={Boolean(oncologyTabs)}
+            somaticMode={isPairedOncologyTask(task, resultContext) ? 'pair' : 'tumor_only'}
+            family={oncologyTabs ? false : (task.template ? task.template === 'trio' || Boolean(task.trioMembers?.length) : undefined)}
             referenceGenome={resultContext?.reference.declaredId}
             filterState={getFilterState('snv-indel')}
             onFilterChange={(state) => setFilterState('snv-indel', state)}

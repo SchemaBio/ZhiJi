@@ -79,6 +79,7 @@ interface BackendPage<T> {
   items?: T[];
   data?: T[];
   total?: number;
+  unfilteredTotal?: number;
   page?: number;
   page_size?: number;
   pageSize?: number;
@@ -183,6 +184,7 @@ function normalizePage<T, U>(
   return {
     data: items.map(mapper),
     total: n(response.total, items.length),
+    unfilteredTotal: response.unfilteredTotal ?? response.rowCount,
     page: n(response.page, filterState.page),
     pageSize: n(response.pageSize ?? response.page_size, filterState.pageSize),
     columns: response.columns,
@@ -416,6 +418,31 @@ function mapSNV(row: BackendRow): SNVIndel {
     alphaMissenseClass: s(row.alphaMissenseAMC),
     diseaseAssociation: s(row.diseaseAssociation ?? row.genccDiseaseTitle),
     inheritanceMode: s(row.inheritanceMode ?? row.genccMoi),
+    // Somatic metrics from schema-somatic Parquet
+    filter: s(source.Filter ?? row.filter),
+    tlod: optionalAnnotationNumber(source.TLOD ?? row.tlod),
+    nlod: optionalAnnotationNumber(source.NLOD ?? row.nlod),
+    nalod: optionalAnnotationNumber(source.NALOD ?? row.nalod),
+    popaf: optionalAnnotationNumber(source.POPAF ?? row.popaf),
+    ecnth: optionalAnnotationNumber(source.ECNTH ?? row.ecnth),
+    pon: source.PON === true || source.PON === 'true',
+    isHotspot: source.is_hotspot === true || source.is_hotspot === 'true',
+    isMultiallelic: source.is_multiallelic === true || source.is_multiallelic === 'true',
+    isPrimaryAlt: source.is_primary_alt === true || source.is_primary_alt === 'true',
+    tumorAf: optionalAnnotationNumber(source.Tumor_AF ?? row.tumorAf) ?? proband.alleleFrequency,
+    tumorAltAd: optionalAnnotationNumber(source.Tumor_Alt_AD ?? row.tumorAltAd),
+    tumorRefAd: optionalAnnotationNumber(source.Tumor_Ref_AD ?? row.tumorRefAd),
+    tumorDp: optionalAnnotationNumber(source.Tumor_DP ?? row.tumorDp) ?? n(row.depth),
+    normalAf: optionalAnnotationNumber(source.Normal_AF ?? row.normalAf),
+    normalAltAd: optionalAnnotationNumber(source.Normal_Alt_AD ?? row.normalAltAd),
+    normalRefAd: optionalAnnotationNumber(source.Normal_Ref_AD ?? row.normalRefAd),
+    normalDp: optionalAnnotationNumber(source.Normal_DP ?? row.normalDp),
+    normalArtifactRatio: optionalAnnotationNumber(source.Normal_Artifact_Ratio ?? row.normalArtifactRatio),
+    strandBiasP: optionalAnnotationNumber(source.Strand_Bias_P ?? row.strandBiasP),
+    impact: s(source.Impact ?? row.impact),
+    cytoband: s(source.Cytoband ?? row.cytoband),
+    exon: s(source.Exon ?? row.exon),
+    intron: s(source.Intron ?? row.intron),
     ...normalizeReview(row),
   };
 }
@@ -651,6 +678,9 @@ function parquetColumn(type: ResultQueryType, column: string): string {
     gene: 'Gene', pinned: 'pinned', reviewed: 'reviewed', focused: 'focused',
     iscnCandidate: 'ISCN_Candidate',
     repeatUnit: 'Repeat_Unit', normalRangeMax: 'Normal_Max',
+    filter: 'Filter', tlod: 'TLOD', nlod: 'NLOD', nalod: 'NALOD', popaf: 'POPAF',
+    tumorAf: 'Tumor_AF', normalAf: 'Normal_AF', impact: 'Impact', consequence: 'Consequence',
+    alphaMissenseScore: 'AlphaMissense_AM',
   };
   if (type === 'str' && column === 'status') return 'STR_Status';
   if (type === 'cnv-segment' && column === 'log2Ratio') return 'Col5';
@@ -697,7 +727,8 @@ async function buildTableQuery(type: ResultQueryType, filterState: TableFilterSt
   }
   const sort = filterState.sortColumn ? parquetColumn(type, filterState.sortColumn) : '';
   return { offset: (filterState.page - 1) * filterState.pageSize, limit: filterState.pageSize,
-    search: filterState.searchQuery, sort, direction: filterState.sortDirection, filters: queryFilters };
+    search: filterState.searchQuery, sort, direction: filterState.sortDirection, filters: queryFilters,
+    whereExpr: filterState.somaticWhere };
 }
 
 async function getPage<T>(taskId: string, type: ResultQueryType, filterState: TableFilterState, mapper: (row: BackendRow) => T, signal?: AbortSignal): Promise<PaginatedResult<T>> {
@@ -860,4 +891,229 @@ export async function getOncologyResultTable(taskId: string, tab: OncologyResult
     }
   }
   return table;
+}
+
+const ONCOLOGY_PARQUET_SORT_MAP: Record<string, Record<string, string>> = {
+  'cnv-gene': {
+    gene: 'Gene', event: 'Raw_Call', scope: 'Scope', exonRange: 'Exon_Range',
+    affectedExons: 'Affected_Exons', copies: 'CN_Exact', logRatio: 'Log2_Mean',
+    deltaVsGeneLog2: 'Delta_Vs_Gene_Log2', zScore: 'Z_Score', meanDepth: 'Mean_Depth',
+    qc: 'Soft_Filter', affectedFraction: 'Affected_Fraction',
+  },
+  'cnv-exon': {
+    gene: 'Gene', event: 'Raw_Call', scope: 'Scope', exonRange: 'Exon_Range',
+    affectedExons: 'Affected_Exons', copies: 'CN_Exact', logRatio: 'Log2_Mean',
+    deltaVsGeneLog2: 'Delta_Vs_Gene_Log2', zScore: 'Z_Score', meanDepth: 'Mean_Depth',
+    qc: 'Soft_Filter', affectedFraction: 'Affected_Fraction',
+  },
+  'cnv-chrom': {
+    chromosome: 'Chromosome', event: 'Event', length: 'Length', copies: 'Copies',
+    cnExact: 'CN_Exact', logRatio: 'Log2_Ratio', probes: 'Probes', depth: 'Depth',
+    qc: 'Soft_Filter', loh: 'LOH_State',
+  },
+  fusion: {
+    fusionName: 'Fusion_Name', svClass: 'SV_Class', eventType: 'Event_Type',
+    filter: 'Filter', frame: 'Reading_Frame', isReciprocal: 'Is_Reciprocal',
+    af: 'AF', uniqFrag: 'Uniq_Frag', dp: 'DP', meanMapq: 'Mean_MAPQ',
+    spanBp: 'Span_BP', gene5: 'Gene_A', gene3: 'Gene_B',
+  },
+};
+
+function mapParquetRowToOncologyRow(tab: 'cnv-gene' | 'cnv-exon' | 'cnv-chrom' | 'fusion', raw: BackendRow): import('./oncology-results').OncologyResultRow {
+  const ann = (raw.annotationValues && typeof raw.annotationValues === 'object' ? raw.annotationValues : raw) as Record<string, unknown>;
+  const id = s(raw.id);
+  const focused = Boolean(raw.focused);
+  const pinned = Boolean(raw.pinned);
+  const adjustmentVersion = n(raw.adjustmentVersion);
+
+  if (tab === 'cnv-gene' || tab === 'cnv-exon') {
+    const chrom = s(ann.Chromosome);
+    const start = nullableNumber(ann.Start);
+    const end = nullableNumber(ann.End);
+    const aff = nullableNumber(ann.Affected_Exons);
+    const tot = nullableNumber(ann.Total_Exons);
+    const frac = nullableNumber(ann.Affected_Fraction);
+    return {
+      id,
+      focused,
+      pinned,
+      adjustmentVersion,
+      values: {
+        gene: s(ann.Gene, '—'),
+        event: s(ann.Raw_Call, 'NEUTRAL'),
+        scope: s(ann.Scope, '—'),
+        exonRange: s(ann.Exon_Range, '—'),
+        affectedExons: aff !== null && tot !== null ? `${aff}/${tot}` : (aff ?? null),
+        copies: nullableNumber(ann.CN_Exact),
+        logRatio: nullableNumber(ann.Log2_Mean),
+        deltaVsGeneLog2: nullableNumber(ann.Delta_Vs_Gene_Log2),
+        zScore: nullableNumber(ann.Z_Score),
+        meanDepth: nullableNumber(ann.Mean_Depth),
+        qc: s(ann.Soft_Filter, 'PASS'),
+      },
+      details: {
+        transcript: s(ann.Transcript, '—'),
+        cytoband: s(ann.Cytoband, '—'),
+        position: chrom && start !== null && end !== null ? `${chrom}:${start.toLocaleString()}-${end.toLocaleString()}` : '—',
+        affectedFraction: frac !== null ? `${(frac * 100).toFixed(1)}%` : null,
+        expectedCn: nullableNumber(ann.Expected_CN),
+        weightSum: nullableNumber(ann.Weight_Sum),
+        sampleSex: s(ann.Sample_Sex),
+        isPrimaryChrom: ann.Is_Primary_Chrom === true || ann.Is_Primary_Chrom === 'true' ? 'Yes' : 'No',
+        totalExons: tot,
+        affectedExonsCount: aff,
+      },
+    };
+  }
+
+  if (tab === 'cnv-chrom') {
+    const chrom = s(ann.Chromosome);
+    const start = nullableNumber(ann.Start);
+    const end = nullableNumber(ann.End);
+    return {
+      id,
+      focused,
+      pinned,
+      adjustmentVersion,
+      values: {
+        chromosome: chrom || '—',
+        event: s(ann.Event, 'NEUTRAL'),
+        interval: start !== null && end !== null ? `${start.toLocaleString()}–${end.toLocaleString()}` : '—',
+        length: nullableNumber(ann.Length),
+        copies: nullableNumber(ann.Copies),
+        cnExact: nullableNumber(ann.CN_Exact),
+        logRatio: nullableNumber(ann.Log2_Ratio),
+        probes: nullableNumber(ann.Probes),
+        depth: nullableNumber(ann.Depth),
+        loh: s(ann.LOH_State) || null,
+        qc: s(ann.Soft_Filter, 'PASS'),
+      },
+      details: {
+        level: s(ann.Level, 'SEGMENT'),
+        arm: s(ann.Arm) || null,
+        fraction: nullableNumber(ann.Fraction),
+        minorCopies: nullableNumber(ann.Minor_Copies),
+        expectedCn: nullableNumber(ann.Expected_CN),
+        weight: nullableNumber(ann.Weight),
+      },
+    };
+  }
+
+  // fusion (DNA SV / Fusion unified view)
+  const geneA = s(ann.Gene_A);
+  const geneB = s(ann.Gene_B);
+  const fusionName = s(ann.Fusion_Name) || (geneA && geneB ? `${geneA}--${geneB}` : s(ann.id, '—'));
+  const chromA = s(ann.Chrom_A);
+  const posA = nullableNumber(ann.Pos_A);
+  const chromB = s(ann.Chrom_B);
+  const posB = nullableNumber(ann.Pos_B);
+  const sr = n(ann.SR, 0);
+  const pe = n(ann.PE, 0);
+  const sc = n(ann.SC, 0);
+  const isRecip = ann.Is_Reciprocal === true || ann.Is_Reciprocal === 'true';
+  const isIgh = ann.Is_IGH_Rearrangement === true || ann.Is_IGH_Rearrangement === 'true';
+  const recipId = s(ann.Reciprocal_Event_Id);
+  return {
+    id,
+    focused,
+    pinned,
+    adjustmentVersion,
+    values: {
+      fusionName,
+      svClass: s(ann.SV_Class, 'SV'),
+      eventType: s(ann.Event_Type, '—'),
+      filter: s(ann.Filter, 'PASS'),
+      frame: s(ann.Reading_Frame) || null,
+      isReciprocal: isRecip ? (recipId ? `Yes (${recipId})` : 'Yes') : 'No',
+      af: nullableNumber(ann.AF),
+      uniqFrag: nullableNumber(ann.Uniq_Frag),
+      dp: nullableNumber(ann.DP),
+      srPeSc: `${sr} / ${pe} / ${sc}`,
+      meanMapq: nullableNumber(ann.Mean_MAPQ),
+      breakpoint5: chromA && posA !== null ? `${chromA}:${posA}` : '—',
+      breakpoint3: chromB && posB !== null ? `${chromB}:${posB}` : '—',
+    },
+    details: {
+      eventId: s(ann.id),
+      gene5: geneA || '—',
+      gene3: geneB || '—',
+      exon5: s(ann.Exon_A) || s(ann.Intron_A) || null,
+      exon3: s(ann.Exon_B) || s(ann.Intron_B) || null,
+      cytoband5: s(ann.Cytoband_A) || null,
+      cytoband3: s(ann.Cytoband_B) || null,
+      transcript5: s(ann.Transcript_A) || null,
+      transcript3: s(ann.Transcript_B) || null,
+      strand5: s(ann.Strand_A) || null,
+      strand3: s(ann.Strand_B) || null,
+      consequence5: s(ann.Consequence_A) || null,
+      consequence3: s(ann.Consequence_B) || null,
+      role5: s(ann.Role_A) || null,
+      role3: s(ann.Role_B) || null,
+      orientationStatus: s(ann.Orientation_Status) || null,
+      frameDetail: s(ann.Frame_Detail) || null,
+      isReciprocalFlag: isRecip ? 'true' : 'false',
+      reciprocalEventId: recipId || null,
+      isIghRearrangement: isIgh ? 'true' : 'false',
+      ighMechanism: s(ann.IGH_Mechanism) || null,
+      ighRegion: s(ann.IGH_Region) || null,
+      spanBp: nullableNumber(ann.Span_BP),
+      splitReads: sr,
+      spanningPairs: pe,
+      softClips: sc,
+      dupFrag: nullableNumber(ann.Dup_Frag),
+      ambigFrag: nullableNumber(ann.Ambig_Frag),
+      depthA: nullableNumber(ann.Depth_A),
+      depthB: nullableNumber(ann.Depth_B),
+      methods: s(ann.Methods) || null,
+      techFlags: s(ann.Tech_Flags) || null,
+    },
+  };
+}
+
+export async function queryOncologyParquetTable(
+  taskId: string,
+  tab: 'cnv-gene' | 'cnv-exon' | 'cnv-chrom' | 'fusion',
+  opts: {
+    page: number;
+    pageSize: number;
+    search?: string;
+    sortKey?: string;
+    sortDirection?: 'asc' | 'desc';
+    whereExpr?: import('@/lib/somatic-filters/types').SomaticWhereNode;
+  },
+  signal?: AbortSignal,
+): Promise<OncologyResultTable> {
+  const sortCol = opts.sortKey ? (ONCOLOGY_PARQUET_SORT_MAP[tab]?.[opts.sortKey] ?? opts.sortKey) : '';
+  const response = await queryBrowserParquet(
+    taskId,
+    tab,
+    {
+      offset: Math.max(0, opts.page) * opts.pageSize,
+      limit: opts.pageSize,
+      search: opts.search,
+      sort: sortCol,
+      direction: opts.sortDirection,
+      whereExpr: opts.whereExpr,
+    },
+    signal,
+  );
+  const rows = (response.items ?? []).map(item => {
+    const mapped = mapParquetRowToOncologyRow(tab, item);
+    if (!signal?.aborted) {
+      rowSnapshots.set(snapshotKey(taskId, tab, mapped.id), {
+        attemptId: response.attemptId,
+        datasetVersion: response.version,
+        version: mapped.adjustmentVersion ?? 0,
+        rowOrdinal: typeof item.rowOrdinal === 'number' ? item.rowOrdinal : undefined,
+      });
+    }
+    return mapped;
+  });
+  return {
+    rows,
+    total: response.total,
+    unfilteredTotal: response.unfilteredTotal ?? response.rowCount,
+    attemptId: response.attemptId,
+    datasetVersion: response.version,
+  };
 }
