@@ -210,7 +210,7 @@
   "selfHostedDownloads": {
     "description": "Prepara un paquete de resultados para descargar o descarga por separado archivos como BAM e índices.",
     "resultZIP": "ZIP de resultados del análisis",
-    "zipDescription": "Incluye informes archivados, VCF y resultados de control de calidad. Excluye BAM y datos de secuenciación originales.",
+    "zipDescription": "Incluye tablas Parquet importadas, datos de calidad e interpretación y archivos VCF disponibles. Los BAM y sus índices se descargan por separado.",
     "downloadZIP": "Descargar ZIP de resultados",
     "prepareZIP": "Preparar ZIP de resultados",
     "individualFiles": "Descargar archivos individuales"
@@ -3334,6 +3334,14 @@
     "searchAll": "La búsqueda abarca todos los registros"
   },
   "uploadExperience": {
+    "waiting": "En espera",
+    "batchCount": "{count, plural, one {# lote} other {# lotes}}",
+    "openDataCenter": "Ir al centro de datos",
+    "retrying": "Reintentando cargas",
+    "navigationHint": "No actualices ni cierres esta pestaña hasta que terminen las cargas.",
+    "fastqExtension": "Extensiones de archivo compatibles: .fastq, .fq, .fastq.gz, .fq.gz",
+    "vcfExtension": "Extensiones de archivo compatibles: .vcf, .vcf.gz, .vcf.bgz",
+    "fileExtension": "Extensiones de archivo compatibles: .fastq, .fq, .fastq.gz, .fq.gz, .vcf, .vcf.gz, .vcf.bgz",
     "addToQueue": "Agregar a la cola de carga",
     "queueHint": "Agrega varios pares FASTQ. Ambas lecturas se cargan juntas; los pares esperan en cola. Pendientes: {p0}.",
     "dismissRecovery": "Cerrar aviso de recuperación",

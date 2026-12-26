@@ -58,7 +58,10 @@ export function SomaticFilterToolbar({
       const list = await api.get<SavedViewRecord[]>(
         `/v1/tasks/${encodeURIComponent(taskId)}/results/tables/${encodeURIComponent(state.table)}/views`,
       );
-      setSavedViews(Array.isArray(list) ? list : []);
+      setSavedViews(Array.isArray(list) ? list.filter(view => {
+        try { return JSON.parse(view.stateJson ?? view.state_json ?? '{}').somaticFilter?.table === state.table; }
+        catch { return false; }
+      }) : []);
     } catch {
       // Ignore when views endpoint is unavailable
     }
@@ -112,6 +115,7 @@ export function SomaticFilterToolbar({
       await loadViews();
     } catch {
       setSaveMessage(t('somaticFilter.viewSaveFailed'));
+      await loadViews();
     } finally {
       setSaving(false);
     }

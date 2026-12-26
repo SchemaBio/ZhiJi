@@ -854,18 +854,18 @@
     --yj-pinned-row-bg: #f8f6e8;
     --yj-pinned-row-hover: #efecd6;
     --yj-pinned-row-selected: #e7dfb5;
-    --yj-focused-row-bg: #eef5ff;
-    --yj-focused-row-hover: #dfeaff;
-    --yj-focused-row-selected: #c7dcf7;
+    --yj-focused-row-bg: #d6e6ff;
+    --yj-focused-row-hover: #c2daff;
+    --yj-focused-row-selected: #adc9f7;
   }
   .dark .variant-results-table,
   [data-theme='dark'] .variant-results-table {
     --yj-pinned-row-bg: #29291f;
     --yj-pinned-row-hover: #353429;
     --yj-pinned-row-selected: #48432c;
-    --yj-focused-row-bg: #1c293c;
-    --yj-focused-row-hover: #26364d;
-    --yj-focused-row-selected: #334a68;
+    --yj-focused-row-bg: #163d73;
+    --yj-focused-row-hover: #1d4f91;
+    --yj-focused-row-selected: #2563b0;
   }
   .variant-results-table tbody tr:has([data-result-mark='pin'][aria-pressed='true']) {
     --yj-marked-row-bg: var(--yj-pinned-row-bg);

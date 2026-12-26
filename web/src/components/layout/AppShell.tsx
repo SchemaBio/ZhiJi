@@ -14,6 +14,7 @@ import { Breadcrumb, type BreadcrumbItem } from '@schema/ui-kit';
 import { SidebarNav } from './SidebarNav';
 import { useSidebarState } from '@/hooks/useSidebarState';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { UploadProgressMenu } from './UploadProgressMenu';
 import { MobileNav } from './MobileNav';
 import { ResearchUseBadge } from '@/components/shared/ResearchPolicy';
 import { BillingDisplay } from '@/components/BillingDisplay';
@@ -143,6 +144,7 @@ function AppShellContent({ children }: AppShellProps) {
   const isTaskDetail = fixedTaskWorkspace && pathname.startsWith('/tasks/') && pathname !== '/tasks/new';
   const [detailSidebar, setDetailSidebar] = React.useState<{ pathname: string; collapsed: boolean }>();
   const detailCollapsed = detailSidebar?.pathname === pathname ? detailSidebar.collapsed : true;
+  const narrowHeader = useMediaQuery('(max-width: 479px)');
   const isMobile = useMediaQuery('(max-width: 767px)');
   const isTablet = useMediaQuery('(min-width: 768px) and (max-width: 1279px)');
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
@@ -179,7 +181,7 @@ function AppShellContent({ children }: AppShellProps) {
             <span className="whitespace-nowrap font-semibold text-fg-default max-[420px]:hidden">{t("common.appName")}</span>
           </div>
           <div className="flex items-center gap-0">
-            <ResearchUseBadge /><BillingDisplay compact />
+            <ResearchUseBadge /><UploadProgressMenu />{!narrowHeader && <BillingDisplay compact />}
             <AnnouncementButton /><SupportDialog />
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -194,6 +196,7 @@ function AppShellContent({ children }: AppShellProps) {
         {mobileMenuOpen && (
           <MobileNav
             currentSection={currentSection}
+            tools={narrowHeader && <BillingDisplay compact />}
             onClose={() => setMobileMenuOpen(false)}
           />
         )}
@@ -221,7 +224,7 @@ function AppShellContent({ children }: AppShellProps) {
 
           {/* Right: Settings + About */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <ResearchUseBadge /><BillingDisplay />
+            <ResearchUseBadge /><UploadProgressMenu /><BillingDisplay />
             <AnnouncementButton /><SupportDialog />
             <Link
               href="/settings"

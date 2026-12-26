@@ -156,4 +156,41 @@ describe('TaskRuntimeTab', () => {
 
     expect(await screen.findByRole('button', { name: '恢复导入' })).toBeInTheDocument();
   });
+  it('auto-scrolls execution logs to bottom unless the user scrolls up, and resumes at bottom', async () => {
+    getProgress.mockResolvedValue(progressResponse({ status: 'running' }));
+    getLogs
+      .mockResolvedValueOnce('line-1')
+      .mockResolvedValueOnce('line-1\nline-2')
+      .mockResolvedValueOnce('line-1\nline-2\nline-3')
+      .mockResolvedValueOnce('line-1\nline-2\nline-3\nline-4');
+
+    render(<TaskRuntimeTab taskId="task-1" initialStatus="running" />);
+    const pre = await screen.findByLabelText('执行日志');
+
+    let scrollHeight = 400;
+    Object.defineProperty(pre, 'clientHeight', { configurable: true, value: 100 });
+    Object.defineProperty(pre, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+
+    // Trigger refresh #1 while pinned at bottom -> jumps to new scrollHeight.
+    scrollHeight = 500;
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await waitFor(() => expect(pre).toHaveTextContent('line-2'));
+    expect(pre.scrollTop).toBe(500);
+
+    // User scrolls up away from bottom -> next refresh must preserve scrollTop.
+    pre.scrollTop = 120;
+    fireEvent.scroll(pre);
+    scrollHeight = 700;
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await waitFor(() => expect(pre).toHaveTextContent('line-3'));
+    expect(pre.scrollTop).toBe(120);
+
+    // User scrolls back to bottom -> next refresh resumes auto-scrolling.
+    pre.scrollTop = 598; // 700 - 598 - 100 = 2 <= 8
+    fireEvent.scroll(pre);
+    scrollHeight = 900;
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await waitFor(() => expect(pre).toHaveTextContent('line-4'));
+    expect(pre.scrollTop).toBe(900);
+  });
 });

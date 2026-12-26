@@ -96,6 +96,8 @@ func applyOrgScope(q *gorm.DB, c *gin.Context, deps *octapp.CoreDeps) *gorm.DB {
 		if orgID, ok := middleware.GetCurrentOrg(c); ok {
 			return q.Where("external_org_id = ?", orgID)
 		}
+		// Never fall back to an unscoped query when the gateway did not supply an organization.
+		return q.Where("1 = 0")
 	}
 	return q
 }

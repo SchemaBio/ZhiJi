@@ -14,12 +14,13 @@ import { useAuth } from '@/components/providers/AuthProvider';
 interface MobileNavProps {
   currentSection: string;
   onClose: () => void;
+  tools?: React.ReactNode;
 }
 
 /**
  * MobileNav provides a full-screen navigation drawer for mobile devices.
  */
-export function MobileNav({ currentSection, onClose }: MobileNavProps) {
+export function MobileNav({ currentSection, onClose, tools }: MobileNavProps) {
   const t = useText();
   const pathname = usePathname();
   const { isPlatformAdmin } = useAuth();
@@ -38,8 +39,9 @@ export function MobileNav({ currentSection, onClose }: MobileNavProps) {
   return (
     <div className="fixed inset-0 z-50 bg-[var(--yj-panel-bg)]">
       {/* Header */}
-      <div className="flex items-center justify-between h-12 px-4 border-b border-border">
-        <span className="font-semibold text-fg-default">{t("common.navigationc7ed24")}</span>
+      <div className="flex items-center gap-3 h-12 px-4 border-b border-border">
+        <span className="mr-auto font-semibold text-fg-default">{t("common.navigationc7ed24")}</span>
+        {tools}
         <button
           onClick={onClose}
           className="p-2 rounded-md hover:bg-canvas-subtle"

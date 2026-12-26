@@ -185,34 +185,50 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
   const [retryingImport, setRetryingImport] = React.useState(false);
   const [importRetryError, setImportRetryError] = React.useState('');
 
+  const requestIdRef = React.useRef(0);
+  const inFlightCountRef = React.useRef(0);
+  const logsContainerRef = React.useRef<HTMLPreElement | null>(null);
+  const shouldAutoScrollLogsRef = React.useRef(true);
+
   const loadRuntime = React.useCallback(async (background = false) => {
+    const requestId = ++requestIdRef.current;
+    inFlightCountRef.current += 1;
     if (!background) setLoading(true);
-    setError('');
-    const [progressResult, logsResult] = await Promise.allSettled([
-      tasksApi.getProgress(taskId),
-      tasksApi.getLogs(taskId),
-    ]);
+    try {
+      const [progressResult, logsResult] = await Promise.allSettled([
+        tasksApi.getProgress(taskId),
+        tasksApi.getLogs(taskId),
+      ]);
+      if (requestId !== requestIdRef.current) return;
 
-    if (progressResult.status === 'fulfilled') {
-      setProgress((previous) => (
-        previous && areTaskProgressResponsesEqual(previous, progressResult.value)
-          ? previous
-          : progressResult.value
-      ));
-    } else {
-      setError(t("tasks.taskRuntimeStatusUnavailable1f0b16"));
-    }
+      let nextError = '';
+      if (progressResult.status === 'fulfilled') {
+        setProgress((previous) => (
+          previous && areTaskProgressResponsesEqual(previous, progressResult.value)
+            ? previous
+            : progressResult.value
+        ));
+      } else {
+        nextError = t("tasks.taskRuntimeStatusUnavailable1f0b16");
+      }
 
-    if (logsResult.status === 'fulfilled') {
-      setLogs(logsResult.value);
-    } else if (progressResult.status === 'fulfilled') {
-      setError(t("tasks.taskLogsUnavailable7acb9f"));
+      if (logsResult.status === 'fulfilled') {
+        setLogs(logsResult.value);
+      } else if (progressResult.status === 'fulfilled') {
+        nextError = t("tasks.taskLogsUnavailable7acb9f");
+      }
+      setError((previous) => (previous === nextError ? previous : nextError));
+    } finally {
+      inFlightCountRef.current -= 1;
+      if (requestId === requestIdRef.current) setLoading(false);
     }
-    if (!background) setLoading(false);
   }, [taskId, t]);
 
   React.useEffect(() => {
     void loadRuntime();
+    return () => {
+      requestIdRef.current += 1;
+    };
   }, [loadRuntime]);
 
   React.useEffect(() => {
@@ -230,9 +246,30 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
     ].includes(phase ?? '');
     const importStillActive = status === 'completed' && ['pending', 'queued', 'running'].includes(progress?.result_import_status ?? '');
     if (!['waiting_for_data', 'queued', 'running'].includes(status) && !executionStillActive && !importStillActive) return;
-    const timer = window.setInterval(() => void loadRuntime(true), 5000);
+    const timer = window.setInterval(() => {
+      if (inFlightCountRef.current === 0) void loadRuntime(true);
+    }, 5000);
     return () => window.clearInterval(timer);
   }, [initialStatus, loadRuntime, progress?.execution_phase, progress?.result_import_status, progress?.status]);
+
+  React.useEffect(() => {
+    shouldAutoScrollLogsRef.current = true;
+    setLogs('');
+    setProgress(null);
+    setError('');
+  }, [taskId]);
+
+  React.useEffect(() => {
+    const el = logsContainerRef.current;
+    if (!el || !shouldAutoScrollLogsRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [logs]);
+
+  const handleLogsScroll = React.useCallback((event: React.UIEvent<HTMLPreElement>) => {
+    const el = event.currentTarget;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    shouldAutoScrollLogsRef.current = distanceFromBottom <= 8;
+  }, []);
 
   const handleCopy = async () => {
     if (!logs) return;
@@ -472,7 +509,7 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
         {loading && !progress ? (
           <div className="flex min-h-48 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-fg-muted" /></div>
         ) : logs ? (
-          <pre className="max-h-[520px] overflow-auto bg-[#111714] p-4 text-xs leading-5 text-[#dce8df]">{logs}</pre>
+          <pre ref={logsContainerRef} onScroll={handleLogsScroll} aria-label={t("tasks.executionLogs5518c2")} tabIndex={0} className="max-h-[520px] overflow-auto bg-[#111714] p-4 text-xs leading-5 text-[#dce8df]">{logs}</pre>
         ) : (
           <div className="flex min-h-48 items-center justify-center px-6 text-center text-sm text-fg-muted">{t("tasks.noExecutionLogsForThisTask8cb8bd")}</div>
         )}

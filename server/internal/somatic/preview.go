@@ -16,6 +16,7 @@ import (
 	"github.com/SchemaBio/Octopus/pkg/response"
 	"github.com/SchemaBio/Octopus/pkg/resultengine"
 	"github.com/SchemaBio/ZhiJi/server/internal/config"
+	"github.com/SchemaBio/ZhiJi/server/internal/handler"
 	"github.com/SchemaBio/ZhiJi/server/internal/model"
 	"github.com/SchemaBio/ZhiJi/server/internal/service"
 	"github.com/SchemaBio/ZhiJi/server/internal/workflow"
@@ -28,6 +29,12 @@ const (
 	PreviewTumorOnlyTaskID = "20241100-0000-4000-8000-000000000002"
 	PreviewTumorSampleID   = "20241100-0000-4000-8000-000000000101"
 	PreviewNormalSampleID  = "20241100-0000-4000-8000-000000000102"
+	PreviewTumorR1AssetID  = "20241100-0000-4000-8000-000000000201"
+	PreviewTumorR2AssetID  = "20241100-0000-4000-8000-000000000202"
+	PreviewNormalR1AssetID = "20241100-0000-4000-8000-000000000203"
+	PreviewNormalR2AssetID = "20241100-0000-4000-8000-000000000204"
+	PreviewTumorVCFAssetID = "20241100-0000-4000-8000-000000000205"
+	PreviewTargetBEDID     = "20241100-0000-4000-8000-000000000206"
 )
 
 type previewTaskBundle struct {
@@ -39,11 +46,15 @@ type previewTaskBundle struct {
 }
 
 type previewRowAdj struct {
-	RowID       string
-	Version     uint64
-	Revision    uint64
-	Adjustments map[string]interface{}
-	History     []map[string]interface{}
+	ID             uint
+	RowOrdinal     *int64
+	DatasetVersion string
+	UpdatedAt      time.Time
+	RowID          string
+	Version        uint64
+	Revision       uint64
+	Adjustments    map[string]interface{}
+	History        []map[string]interface{}
 }
 
 type previewSavedView struct {
@@ -58,14 +69,16 @@ type previewSavedView struct {
 }
 
 type previewStore struct {
-	mu       sync.RWMutex
-	tasks    map[string]*previewTaskBundle
-	order    []string
-	samples  []map[string]interface{}
-	adjs     map[string]map[string]*previewRowAdj // key: task/table -> rowId -> adj
-	revs     map[string]uint64                    // key: task/table -> max revision
-	views    map[string][]*previewSavedView       // key: task/table -> views
-	geneList []map[string]interface{}
+	nextAdjustmentID uint
+	mu               sync.RWMutex
+	tasks            map[string]*previewTaskBundle
+	order            []string
+	samples          []map[string]interface{}
+	assets           []map[string]interface{}
+	adjs             map[string]map[string]*previewRowAdj // key: task/table -> rowId -> adj
+	revs             map[string]uint64                    // key: task/table -> max revision
+	views            map[string][]*previewSavedView       // key: task/table -> views
+	geneList         []map[string]interface{}
 }
 
 func runPreviewCommand(args []string) error {
@@ -96,8 +109,15 @@ func runPreviewCommand(args []string) error {
 				"normal_sample_id":   PreviewNormalSampleID,
 				"batch":              "NCCL-2024",
 				"clinical_diagnosis": "NCCL 2024 肿瘤基因检测室间质评样本 (202411)",
-				"created_at":         now,
-				"updated_at":         now,
+				"match_status":       "matched",
+				"match_mode":         "auto",
+				"auto_match_enabled": true,
+				"matched_pair": map[string]interface{}{
+					"r1_path": "/data/nccl-2024/202411_R1.fastq.gz",
+					"r2_path": "/data/nccl-2024/202411_R2.fastq.gz",
+				},
+				"created_at": now,
+				"updated_at": now,
 			},
 			{
 				"id":                 PreviewNormalSampleID,
@@ -107,8 +127,102 @@ func runPreviewCommand(args []string) error {
 				"cancer_type":        "配对正常对照",
 				"batch":              "NCCL-2024",
 				"clinical_diagnosis": "202411 配对正常对照样本 (2024NC)",
-				"created_at":         now,
-				"updated_at":         now,
+				"match_status":       "matched",
+				"match_mode":         "auto",
+				"auto_match_enabled": true,
+				"matched_pair": map[string]interface{}{
+					"r1_path": "/data/nccl-2024/2024NC_R1.fastq.gz",
+					"r2_path": "/data/nccl-2024/2024NC_R2.fastq.gz",
+				},
+				"created_at": now,
+				"updated_at": now,
+			},
+		},
+		assets: []map[string]interface{}{
+			{
+				"id":                PreviewTumorR1AssetID,
+				"file_name":         "202411_R1.fastq.gz",
+				"internal_id":       "202411",
+				"file_size":         int64(4595615007),
+				"read_type":         "read1",
+				"reference_genome":  "GRCh37",
+				"provider":          "local",
+				"status":            "completed",
+				"source":            "example",
+				"validation_status": "valid",
+				"created_at":        now,
+				"updated_at":        now,
+			},
+			{
+				"id":                PreviewTumorR2AssetID,
+				"file_name":         "202411_R2.fastq.gz",
+				"internal_id":       "202411",
+				"file_size":         int64(4735201444),
+				"read_type":         "read2",
+				"reference_genome":  "GRCh37",
+				"provider":          "local",
+				"status":            "completed",
+				"source":            "example",
+				"validation_status": "valid",
+				"created_at":        now,
+				"updated_at":        now,
+			},
+			{
+				"id":                PreviewNormalR1AssetID,
+				"file_name":         "2024NC_R1.fastq.gz",
+				"internal_id":       "2024NC",
+				"file_size":         int64(2319282340),
+				"read_type":         "read1",
+				"reference_genome":  "GRCh37",
+				"provider":          "local",
+				"status":            "completed",
+				"source":            "example",
+				"validation_status": "valid",
+				"created_at":        now,
+				"updated_at":        now,
+			},
+			{
+				"id":                PreviewNormalR2AssetID,
+				"file_name":         "2024NC_R2.fastq.gz",
+				"internal_id":       "2024NC",
+				"file_size":         int64(2405181686),
+				"read_type":         "read2",
+				"reference_genome":  "GRCh37",
+				"provider":          "local",
+				"status":            "completed",
+				"source":            "example",
+				"validation_status": "valid",
+				"created_at":        now,
+				"updated_at":        now,
+			},
+			{
+				"id":                PreviewTumorVCFAssetID,
+				"file_name":         "202411.somatic.filtered.vcf.gz",
+				"internal_id":       "202411",
+				"file_size":         int64(19293798),
+				"read_type":         "vcf",
+				"reference_genome":  "GRCh37",
+				"provider":          "local",
+				"status":            "completed",
+				"source":            "example",
+				"validation_status": "valid",
+				"created_at":        now,
+				"updated_at":        now,
+			},
+			{
+				"id":                PreviewTargetBEDID,
+				"file_name":         "Gencode.GRCh37.cnvkit.target.bed",
+				"internal_id":       "",
+				"file_size":         int64(1300234),
+				"read_type":         "bed",
+				"reference_genome":  "GRCh37",
+				"provider":          "local",
+				"status":            "completed",
+				"source":            "example",
+				"validation_status": "valid",
+				"is_builtin":        true,
+				"created_at":        now,
+				"updated_at":        now,
 			},
 		},
 		geneList: []map[string]interface{}{
@@ -262,15 +376,29 @@ func runPreviewCommand(args []string) error {
 		return fmt.Errorf("at least one of --pair-summary or --tumor-only-summary is required")
 	}
 
+	r := previewRouter(store, *dataDir, *corsOrigin, now)
+	addr := "127.0.0.1:" + strings.TrimPrefix(*port, ":")
+	fmt.Printf("\n========================================\n")
+	fmt.Printf("  ZhiJi Local Preview API Ready!\n")
+	fmt.Printf("  API URL : http://localhost:%s/api/v1\n", strings.TrimPrefix(*port, ":"))
+	fmt.Printf("  Pair    : http://localhost:3002/tasks/%s\n", PreviewPairTaskID)
+	fmt.Printf("  Single  : http://localhost:3002/tasks/%s\n", PreviewTumorOnlyTaskID)
+	fmt.Printf("========================================\n\n")
+	return r.Run(addr)
+}
+
+func previewRouter(store *previewStore, dataDir, corsOrigin, now string) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
-	engine := resultengine.New(*dataDir, filepath.Join(*dataDir, "assessments"), filepath.Join(*dataDir, "tmp"), resultengine.WithProfile(NewResultProfile()))
+	engine := resultengine.New(dataDir, filepath.Join(dataDir, "assessments"), filepath.Join(dataDir, "tmp"), resultengine.WithProfile(NewResultProfile()))
 	r.Use(func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
-		if origin == "" {
-			origin = *corsOrigin
+		if origin != "" && origin != corsOrigin {
+			c.AbortWithStatus(http.StatusForbidden)
+			return
 		}
+		origin = corsOrigin
 		c.Header("Access-Control-Allow-Origin", origin)
 		c.Header("Access-Control-Allow-Credentials", "true")
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
@@ -326,6 +454,9 @@ func runPreviewCommand(args []string) error {
 		setDemoCookies(c)
 		response.Success(c, demoUser)
 	})
+	v1.GET("/orgs/me", func(c *gin.Context) {
+		response.Success(c, demoOrg)
+	})
 	v1.POST("/auth/refresh", func(c *gin.Context) {
 		setDemoCookies(c)
 		response.Success(c, gin.H{"user": demoUser})
@@ -333,10 +464,145 @@ func runPreviewCommand(args []string) error {
 	v1.POST("/auth/logout", func(c *gin.Context) {
 		response.Success(c, gin.H{"ok": true})
 	})
+	v1.GET("/ai-assistance/settings", func(c *gin.Context) {
+		response.Success(c, gin.H{
+			"enabled":       false,
+			"connected":     false,
+			"configured":    false,
+			"keyConfigured": false,
+		})
+	})
+
+	// Data Center (mock sequencing data assets, config & storage stats)
+	v1.GET("/data/config", func(c *gin.Context) {
+		response.Success(c, gin.H{
+			"provider":               "local",
+			"retention_days":         0,
+			"temporary":              false,
+			"download_allowed":       false,
+			"max_file_size_bytes":    int64(20) * 1024 * 1024 * 1024,
+			"local_import_directory": "/data/nccl-2024",
+		})
+	})
+	v1.GET("/upload/files/stats", func(c *gin.Context) {
+		store.mu.RLock()
+		defer store.mu.RUnlock()
+		var totalBytes int64
+		for _, a := range store.assets {
+			if sz, ok := a["file_size"].(int64); ok {
+				totalBytes += sz
+			}
+		}
+		response.Success(c, gin.H{
+			"total":          len(store.assets),
+			"total_bytes":    totalBytes,
+			"reserved_bytes": int64(0),
+		})
+	})
+	v1.GET("/data/assets", func(c *gin.Context) {
+		search := strings.ToLower(strings.TrimSpace(c.Query("search")))
+		readType := strings.TrimSpace(c.Query("read_type"))
+		statusFilter := strings.TrimSpace(c.Query("status"))
+		genomeFilter := strings.TrimSpace(c.Query("reference_genome"))
+
+		store.mu.RLock()
+		filtered := make([]map[string]interface{}, 0, len(store.assets))
+		for _, a := range store.assets {
+			if readType != "" && fmt.Sprint(a["read_type"]) != readType {
+				continue
+			}
+			if statusFilter != "" && fmt.Sprint(a["status"]) != statusFilter {
+				continue
+			}
+			if genomeFilter != "" && fmt.Sprint(a["reference_genome"]) != genomeFilter {
+				continue
+			}
+			if search != "" {
+				hay := strings.ToLower(fmt.Sprintf("%v %v %v", a["file_name"], a["internal_id"], a["id"]))
+				if !strings.Contains(hay, search) {
+					continue
+				}
+			}
+			filtered = append(filtered, a)
+		}
+		store.mu.RUnlock()
+		response.SuccessList(c, filtered, int64(len(filtered)), 1, 100)
+	})
+	v1.GET("/data/assets/:id", func(c *gin.Context) {
+		id := c.Param("id")
+		store.mu.RLock()
+		defer store.mu.RUnlock()
+		for _, a := range store.assets {
+			if fmt.Sprint(a["id"]) == id {
+				response.Success(c, a)
+				return
+			}
+		}
+		response.ErrorNotFound(c, "data asset not found")
+	})
+	v1.PUT("/data/assets/:id", func(c *gin.Context) {
+		id := c.Param("id")
+		var req struct {
+			InternalID string `json:"internal_id"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			response.ErrorBadRequest(c, "invalid payload")
+			return
+		}
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		for _, a := range store.assets {
+			if fmt.Sprint(a["id"]) == id {
+				a["internal_id"] = strings.TrimSpace(req.InternalID)
+				a["updated_at"] = time.Now().UTC().Format(time.RFC3339)
+				response.Success(c, a)
+				return
+			}
+		}
+		response.ErrorNotFound(c, "data asset not found")
+	})
+	v1.DELETE("/data/assets/:id", func(c *gin.Context) {
+		id := c.Param("id")
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		for i, a := range store.assets {
+			if fmt.Sprint(a["id"]) == id {
+				store.assets = append(store.assets[:i], store.assets[i+1:]...)
+				response.Success(c, gin.H{"ok": true})
+				return
+			}
+		}
+		response.ErrorNotFound(c, "data asset not found")
+	})
 
 	// Catalog, projects, samples, gene lists, announcements
 	v1.GET("/templates", func(c *gin.Context) { response.Success(c, workflow.List()) })
 	v1.GET("/pipelines", func(c *gin.Context) { response.Success(c, workflow.List()) })
+	v1.GET("/cnv-baselines", func(c *gin.Context) {
+		response.Success(c, []gin.H{
+			{
+				"id":               "20241100-0000-4000-8000-000000000301",
+				"name":             "NCCL 2024 正常对照基线 (hg19 Demo)",
+				"reference_genome": "GRCh37",
+				"bed":              gin.H{"id": PreviewTargetBEDID, "file_name": "Gencode.GRCh37.cnvkit.target.bed"},
+				"read_pairs": [][]gin.H{
+					{
+						{"id": PreviewNormalR1AssetID, "file_name": "2024NC_R1.fastq.gz"},
+						{"id": PreviewNormalR2AssetID, "file_name": "2024NC_R2.fastq.gz"},
+					},
+				},
+				"task_id":         PreviewPairTaskID,
+				"status":          "completed",
+				"progress":        100,
+				"input_bytes":     int64(4724464026),
+				"credit_cost":     0,
+				"credits_charged": 0,
+				"created_at":      now,
+				"updated_at":      now,
+			},
+		})
+	})
+	v1.GET("/report-templates", func(c *gin.Context) { response.Success(c, []interface{}{}) })
 	v1.GET("/projects", func(c *gin.Context) {
 		response.SuccessList(c, []gin.H{{"id": "proj-nccl-2024", "name": "NCCL 2024 肿瘤室间质评", "description": "202411 配对及单样本测试数据", "created_at": now}}, 1, 1, 20)
 	})
@@ -353,19 +619,67 @@ func runPreviewCommand(args []string) error {
 		}
 		response.ErrorNotFound(c, "sample not found")
 	})
+	v1.GET("/samples/:id/data-link", func(c *gin.Context) {
+		id := c.Param("id")
+		var internalID string
+		for _, s := range store.samples {
+			if s["id"] == id || s["internal_id"] == id {
+				internalID = fmt.Sprint(s["internal_id"])
+				break
+			}
+		}
+		store.mu.RLock()
+		var r1, r2 map[string]interface{}
+		for _, a := range store.assets {
+			if internalID != "" && fmt.Sprint(a["internal_id"]) == internalID {
+				switch fmt.Sprint(a["read_type"]) {
+				case "read1":
+					r1 = a
+				case "read2":
+					r2 = a
+				}
+			}
+		}
+		store.mu.RUnlock()
+		response.Success(c, gin.H{"read1": r1, "read2": r2, "unavailable": false})
+	})
 	v1.GET("/gene-lists", func(c *gin.Context) { response.Success(c, store.geneList) })
+	v1.GET("/announcements", func(c *gin.Context) { response.Success(c, []interface{}{}) })
 	v1.GET("/announcements/active", func(c *gin.Context) { response.Success(c, []interface{}{}) })
+	v1.GET("/pedigrees", func(c *gin.Context) { response.SuccessList(c, []interface{}{}, 0, 1, 20) })
+	v1.GET("/history/sync", store.history)
+	v1.GET("/history/focuses/:focus", store.history)
+	v1.GET("/billing/balance", func(c *gin.Context) { response.Success(c, gin.H{"org_id": "org-demo", "balance": 10000}) })
+	v1.GET("/billing/config", func(c *gin.Context) {
+		response.Success(c, gin.H{"credits_per_minute": 1, "credit_rate_multiplier": 1, "download_credits": 0, "min_balance": 0})
+	})
+	v1.GET("/billing/effective-config", func(c *gin.Context) {
+		response.Success(c, gin.H{"credits_per_minute": 1, "credit_rate_multiplier": 1, "download_credits": 0, "min_balance": 0})
+	})
+	v1.GET("/billing/transactions", func(c *gin.Context) { response.SuccessList(c, []interface{}{}, 0, 1, 20) })
+	v1.GET("/billing/orders", func(c *gin.Context) { response.SuccessList(c, []interface{}{}, 0, 1, 20) })
+	v1.GET("/users", func(c *gin.Context) { response.SuccessList(c, []gin.H{demoUser}, 1, 1, 20) })
+	v1.GET("/users/pending", func(c *gin.Context) { response.SuccessList(c, []interface{}{}, 0, 1, 20) })
+	v1.GET("/admin/stats", func(c *gin.Context) {
+		response.Success(c, gin.H{"total_orgs": 1, "total_users": 1, "total_tasks": len(store.order), "running_tasks": 0})
+	})
+	v1.GET("/admin/orgs", func(c *gin.Context) { response.SuccessList(c, []gin.H{demoOrg}, 1, 1, 20) })
+	v1.GET("/admin/alerts", func(c *gin.Context) { response.Success(c, []interface{}{}) })
 	v1.GET("/dashboard/stats", func(c *gin.Context) {
 		response.Success(c, gin.H{
-			"total_samples": len(store.samples),
-			"total_tasks":   len(store.order),
-			"running_tasks": 0,
-			"completed":     len(store.order),
+			"totalSamples":     len(store.samples),
+			"pendingTasks":     0,
+			"waitingDataTasks": 0,
+			"runningTasks":     0,
+			"completedTasks":   len(store.order),
+			"failedTasks":      0,
 		})
 	})
 
 	// Tasks
 	v1.GET("/tasks", func(c *gin.Context) {
+		store.mu.RLock()
+		defer store.mu.RUnlock()
 		items := make([]map[string]interface{}, 0, len(store.order))
 		for _, id := range store.order {
 			items = append(items, store.tasks[id].Task)
@@ -373,9 +687,19 @@ func runPreviewCommand(args []string) error {
 		response.SuccessList(c, items, int64(len(items)), 1, 20)
 	})
 	v1.GET("/tasks/stats", func(c *gin.Context) {
-		response.Success(c, gin.H{"total": len(store.order), "pending_interpretation": len(store.order), "completed": 0, "running": 0, "failed": 0})
+		response.Success(c, gin.H{
+			"total_tasks":                  len(store.order),
+			"running_tasks":                0,
+			"failed_last_24h":              0,
+			"status_distribution":          gin.H{"pending_interpretation": len(store.order)},
+			"result_import_failed_last_7d": 0,
+			"window_start":                 now,
+		})
 	})
+	v1.PUT("/tasks/:id/interpretation-completion", store.setCompletion)
 	v1.GET("/tasks/:id", func(c *gin.Context) {
+		store.mu.RLock()
+		defer store.mu.RUnlock()
 		b, ok := store.tasks[c.Param("id")]
 		if !ok {
 			response.ErrorNotFound(c, "task not found")
@@ -392,7 +716,30 @@ func runPreviewCommand(args []string) error {
 		response.Success(c, b.Sample)
 	})
 	v1.GET("/tasks/:id/progress", func(c *gin.Context) {
-		response.Success(c, gin.H{"percent": 100, "status": "pending_interpretation", "stages": []interface{}{}})
+		b := store.tasks[c.Param("id")]
+		if b == nil {
+			response.ErrorNotFound(c, "task not found")
+			return
+		}
+		store.mu.RLock()
+		defer store.mu.RUnlock()
+		response.Success(c, b.Task)
+	})
+	v1.GET("/tasks/:id/logs", func(c *gin.Context) {
+		if store.tasks[c.Param("id")] == nil {
+			response.ErrorNotFound(c, "task not found")
+			return
+		}
+		response.Success(c, "")
+	})
+
+	handler.RegisterDownloads(v1.Group("/tasks"), dataDir, func(c *gin.Context) *handler.DownloadSource {
+		b := store.tasks[c.Param("id")]
+		if b == nil {
+			response.ErrorNotFound(c, "task not found")
+			return nil
+		}
+		return &handler.DownloadSource{Task: c.Param("id"), Attempt: c.Param("id"), Datasets: b.Datasets, Artifacts: b.Artifacts}
 	})
 
 	// Task Results
@@ -442,9 +789,27 @@ func runPreviewCommand(args []string) error {
 				return
 			}
 			tab := c.Param("tab")
+			if tab == "igv" || tab == "context" {
+				response.ErrorNotFound(c, "unknown oncology tab")
+				return
+			}
 			if art, ok := b.Artifacts[tab]; ok {
 				c.Header("Cache-Control", "no-store")
-				response.Success(c, art)
+				raw, _ := json.Marshal(art)
+				var payload map[string]interface{}
+				_ = json.Unmarshal(raw, &payload)
+				rows, _ := payload["rows"].([]interface{})
+				store.mu.RLock()
+				defer store.mu.RUnlock()
+				for _, value := range rows {
+					row, _ := value.(map[string]interface{})
+					if adj := store.adjs[c.Param("id")+"/"+tab][fmt.Sprint(row["id"])]; adj != nil {
+						row["focused"] = adj.Adjustments["focused"]
+						row["pinned"] = adj.Adjustments["pinned"]
+						row["adjustmentVersion"] = adj.Version
+					}
+				}
+				response.Success(c, payload)
 				return
 			}
 			// Fallback to server-side Parquet read via Octopus resultengine
@@ -562,6 +927,9 @@ func runPreviewCommand(args []string) error {
 			key := c.Param("id") + "/" + c.Param("table")
 			rowID := c.Param("rowId")
 			var req struct {
+				AttemptID       string                 `json:"attemptId"`
+				DatasetVersion  string                 `json:"datasetVersion"`
+				RowOrdinal      *int64                 `json:"rowOrdinal"`
 				ExpectedVersion uint64                 `json:"expectedVersion"`
 				Adjustments     map[string]interface{} `json:"adjustments"`
 				Reason          string                 `json:"reason"`
@@ -572,13 +940,36 @@ func runPreviewCommand(args []string) error {
 			}
 			store.mu.Lock()
 			defer store.mu.Unlock()
+			b := store.tasks[c.Param("id")]
+			if b == nil {
+				response.ErrorNotFound(c, "task not found")
+				return
+			}
+			table := c.Param("table")
+			version := b.Datasets[table].DataVersion
+			if version == "" {
+				version, _ = b.Artifacts[table]["datasetVersion"].(string)
+			}
+			if req.AttemptID != b.Task["attempt_id"] || version == "" || version != req.DatasetVersion {
+				response.ErrorConflict(c, "result version changed")
+				return
+			}
+			if b.Task["interpretationCompletedAt"] != nil {
+				response.ErrorConflict(c, "interpretation locked")
+				return
+			}
 			if store.adjs[key] == nil {
 				store.adjs[key] = make(map[string]*previewRowAdj)
 			}
 			cur := store.adjs[key][rowID]
+			if (cur == nil && req.ExpectedVersion != 0) || (cur != nil && req.ExpectedVersion != cur.Version) {
+				response.ErrorConflict(c, "row version changed")
+				return
+			}
 			before := map[string]interface{}{}
 			if cur == nil {
-				cur = &previewRowAdj{RowID: rowID, Adjustments: map[string]interface{}{}}
+				store.nextAdjustmentID++
+				cur = &previewRowAdj{ID: store.nextAdjustmentID, RowOrdinal: req.RowOrdinal, DatasetVersion: req.DatasetVersion, RowID: rowID, Adjustments: map[string]interface{}{}}
 				store.adjs[key][rowID] = cur
 			} else {
 				for k, v := range cur.Adjustments {
@@ -588,6 +979,7 @@ func runPreviewCommand(args []string) error {
 			for k, v := range req.Adjustments {
 				cur.Adjustments[k] = v
 			}
+			cur.UpdatedAt = time.Now().UTC()
 			cur.Version++
 			store.revs[key]++
 			cur.Revision = store.revs[key]
@@ -635,27 +1027,44 @@ func runPreviewCommand(args []string) error {
 			}
 			response.Success(c, views)
 		})
-		res.POST("/tables/:table/views", func(c *gin.Context) {
+		saveView := func(c *gin.Context) {
 			key := c.Param("id") + "/" + c.Param("table")
 			var req struct {
-				Name  string          `json:"name"`
-				Scope string          `json:"scope"`
-				State json.RawMessage `json:"state"`
+				ExpectedVersion uint64          `json:"expectedVersion"`
+				Name            string          `json:"name"`
+				Scope           string          `json:"scope"`
+				State           json.RawMessage `json:"state"`
 			}
-			if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Name) == "" {
+			if store.tasks[c.Param("id")] == nil {
+				response.ErrorNotFound(c, "task not found")
+				return
+			}
+			if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Name) == "" || len(req.Name) > 80 || len(req.State) == 0 || len(req.State) > 65536 {
 				response.ErrorBadRequest(c, "invalid saved view")
 				return
 			}
 			store.mu.Lock()
 			defer store.mu.Unlock()
+			if req.Scope != "org" {
+				req.Scope = "personal"
+			}
 			for _, v := range store.views[key] {
 				if v.Name == strings.TrimSpace(req.Name) {
+					if req.ExpectedVersion != v.Version {
+						response.ErrorConflict(c, "saved view conflict")
+						return
+					}
+					v.Scope = req.Scope
 					v.Version++
 					v.StateJSON = string(req.State)
 					v.UpdatedAt = time.Now().UTC()
 					response.Success(c, v)
 					return
 				}
+			}
+			if req.ExpectedVersion != 0 {
+				response.ErrorConflict(c, "saved view conflict")
+				return
 			}
 			sv := &previewSavedView{
 				ID:        uuid.NewString(),
@@ -669,33 +1078,24 @@ func runPreviewCommand(args []string) error {
 			}
 			store.views[key] = append(store.views[key], sv)
 			response.Success(c, sv)
-		})
+		}
+		res.POST("/tables/:table/views", saveView)
+		res.PUT("/tables/:table/views", saveView)
 
-		res.GET("/igv", func(c *gin.Context) {
-			b, ok := store.tasks[c.Param("id")]
-			if !ok {
+		handler.RegisterIGVRoutes(res, config.Load().IGV, dataDir, func(c *gin.Context) map[string]interface{} {
+			b := store.tasks[c.Param("id")]
+			if b == nil {
 				response.ErrorNotFound(c, "task not found")
-				return
+				return nil
 			}
-			if igv, ok := b.Artifacts["igv"]; ok {
-				response.Success(c, igv)
-				return
+			if b.Artifacts["igv"] == nil {
+				return gin.H{}
 			}
-			response.Success(c, gin.H{"available": false, "tracks": []interface{}{}, "reference": gin.H{"available": false}})
-		})
-		res.GET("/igv/snapshot", func(c *gin.Context) {
-			response.Success(c, gin.H{"available": false, "locus": c.Query("locus")})
+			return b.Artifacts["igv"]
 		})
 	}
 
-	addr := ":" + strings.TrimPrefix(*port, ":")
-	fmt.Printf("\n========================================\n")
-	fmt.Printf("  ZhiJi Local Preview API Ready!\n")
-	fmt.Printf("  API URL : http://localhost:%s/api/v1\n", strings.TrimPrefix(*port, ":"))
-	fmt.Printf("  Pair    : http://localhost:3002/tasks/%s\n", PreviewPairTaskID)
-	fmt.Printf("  Single  : http://localhost:3002/tasks/%s\n", PreviewTumorOnlyTaskID)
-	fmt.Printf("========================================\n\n")
-	return r.Run(addr)
+	return r
 }
 
 func formatPreviewParquetRow(tab string, item map[string]interface{}) map[string]interface{} {
@@ -772,4 +1172,65 @@ func formatPreviewParquetRow(tab string, item map[string]interface{}) map[string
 		}
 	}
 	return map[string]interface{}{"id": rowID, "values": item}
+}
+
+func (store *previewStore) setCompletion(c *gin.Context) {
+	var req struct {
+		Completed *bool  `json:"completed" binding:"required"`
+		AttemptID string `json:"attemptId" binding:"required"`
+	}
+	if c.ShouldBindJSON(&req) != nil {
+		response.ErrorBadRequest(c, "completed and attemptId are required")
+		return
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	b := store.tasks[c.Param("id")]
+	if b == nil {
+		response.ErrorNotFound(c, "task not found")
+		return
+	}
+	if b.Task["attempt_id"] != req.AttemptID {
+		response.ErrorConflict(c, "execution attempt changed")
+		return
+	}
+	if !*req.Completed {
+		delete(b.Task, "interpretationCompletedAt")
+		delete(b.Task, "interpretationCompletedBy")
+	} else if b.Task["interpretationCompletedAt"] == nil {
+		b.Task["interpretationCompletedAt"] = time.Now().UTC()
+		b.Task["interpretationCompletedBy"] = "admin@zhiji.local"
+	}
+	response.Success(c, b.Task)
+}
+
+func (store *previewStore) history(c *gin.Context) {
+	entries := []handler.HistoryEntry{}
+	store.mu.RLock()
+	for key, rows := range store.adjs {
+		id, table, _ := strings.Cut(key, "/")
+		b := store.tasks[id]
+		if b == nil {
+			continue
+		}
+		sources := handler.HistorySources(b.Artifacts[table])
+		for _, a := range rows {
+			raw, _ := json.Marshal(a.Adjustments)
+			entries = append(entries, handler.HistoryEntry{
+				Task: gin.H{
+					"uuid":           id,
+					"currentAttempt": id,
+					"name":           b.Task["name"],
+					"sampleId":       b.Task["sample_id"],
+					"internalId":     b.Task["internal_id"],
+					"template":       b.Task["template"],
+					"pipeline":       b.Task["pipeline"],
+				},
+				Adjustment: model.ResultRowAdjustment{ID: a.ID, TaskUUID: id, ExecutionAttemptID: id, TableKey: table, RowID: a.RowID, RowOrdinal: a.RowOrdinal, DatasetVersion: a.DatasetVersion, AdjustmentsJSON: string(raw), Version: a.Version, UpdatedAt: a.UpdatedAt},
+				Events:     a.History, Dataset: b.Datasets[table], Reference: handler.HistoryReference(b.Artifacts["context"]), Source: sources[a.RowID],
+			})
+		}
+	}
+	store.mu.RUnlock()
+	handler.ServeHistory(c, entries, nil)
 }

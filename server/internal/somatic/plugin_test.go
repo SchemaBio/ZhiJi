@@ -116,6 +116,15 @@ func TestRouterEndpointsAndAuthGuards(t *testing.T) {
 		"/api/v1/tasks/demo/results/oncology/biomarkers",
 		"/api/v1/tasks/demo/results/tables/snv-indel/views",
 		"/api/v1/tasks/demo/results/igv",
+		"/api/v1/tasks/demo/results/igv/snapshot",
+		"/api/v1/tasks/demo/results/igv/reference/fasta",
+		"/api/v1/tasks/demo/progress",
+		"/api/v1/tasks/demo/logs",
+		"/api/v1/tasks/demo/downloads",
+		"/api/v1/tasks/stats",
+		"/api/v1/dashboard/stats",
+		"/api/v1/history/sync",
+		"/api/v1/history/focuses/1",
 	} {
 		t.Run("requires auth on "+path, func(t *testing.T) {
 			rec := httptest.NewRecorder()

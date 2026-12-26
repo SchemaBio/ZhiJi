@@ -2,7 +2,9 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
+	"time"
 
 	octapp "github.com/SchemaBio/Octopus/pkg/app"
 	"github.com/SchemaBio/Octopus/pkg/coremodel"
@@ -12,6 +14,8 @@ import (
 	"github.com/SchemaBio/ZhiJi/server/internal/workflow"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // TaskHandler manages somatic analysis tasks backed by Octopus coremodel.Task.
@@ -45,24 +49,29 @@ type updateTaskRequest struct {
 
 func taskDTO(t *coremodel.Task) gin.H {
 	return gin.H{
-		"id":                  t.ID,
-		"uuid":                t.UUID,
-		"name":                t.Name,
-		"sample_id":           t.SampleID,
-		"internal_id":         t.InternalID,
-		"pipeline":            t.Pipeline,
-		"pipeline_version":    t.PipelineVersion,
-		"template":            t.Template,
-		"result_capabilities": workflow.ResultCapabilities(t.Template),
-		"executor":            string(t.Executor),
-		"status":              string(t.Status),
-		"progress":            t.Progress,
-		"remark":              t.Remark,
-		"created_by":          t.CreatedBy,
-		"started_at":          t.StartedAt,
-		"finished_at":         t.FinishedAt,
-		"created_at":          t.CreatedAt,
-		"updated_at":          t.UpdatedAt,
+		"id":                        t.ID,
+		"uuid":                      t.UUID,
+		"attempt_id":                taskAttemptID(t),
+		"execution_phase":           t.ExecutionPhase,
+		"result_import_status":      t.ResultImportStatus,
+		"interpretationCompletedAt": t.InterpretationCompletedAt,
+		"interpretationCompletedBy": t.InterpretationCompletedBy,
+		"name":                      t.Name,
+		"sample_id":                 t.SampleID,
+		"internal_id":               t.InternalID,
+		"pipeline":                  t.Pipeline,
+		"pipeline_version":          t.PipelineVersion,
+		"template":                  t.Template,
+		"result_capabilities":       workflow.ResultCapabilities(t.Template),
+		"executor":                  string(t.Executor),
+		"status":                    string(t.Status),
+		"progress":                  t.Progress,
+		"remark":                    t.Remark,
+		"created_by":                t.CreatedBy,
+		"started_at":                t.StartedAt,
+		"finished_at":               t.FinishedAt,
+		"created_at":                t.CreatedAt,
+		"updated_at":                t.UpdatedAt,
 	}
 }
 
@@ -199,7 +208,12 @@ func (h *TaskHandler) Update(c *gin.Context) {
 	if req.Remark != "" {
 		task.Remark = strings.TrimSpace(req.Remark)
 	}
-	if err := db.Save(&task).Error; err != nil {
+	res := db.Model(&task).Where("interpretation_completed_at IS NULL").Select("internal_id", "pipeline", "remark").Updates(&task)
+	if res.Error == nil && res.RowsAffected == 0 {
+		response.ErrorConflict(c, "interpretation is locked or task has changed")
+		return
+	}
+	if res.Error != nil {
 		response.ErrorInternal(c, "failed to update task")
 		return
 	}
@@ -215,14 +229,77 @@ func (h *TaskHandler) Delete(c *gin.Context) {
 		return
 	}
 	id := strings.TrimSpace(c.Param("id"))
-	res := applyOrgScope(db, c, h.deps).Where("id = ? OR uuid = ?", id, id).Delete(&coremodel.Task{})
+	res := applyOrgScope(db, c, h.deps).Where("interpretation_completed_at IS NULL").Where("id = ? OR uuid = ?", id, id).Delete(&coremodel.Task{})
 	if res.Error != nil {
 		response.ErrorInternal(c, "failed to delete task")
 		return
 	}
 	if res.RowsAffected == 0 {
-		response.ErrorNotFound(c, "task not found")
+		response.ErrorConflict(c, "task missing or interpretation locked")
 		return
 	}
 	response.Success(c, gin.H{"deleted": true})
+}
+
+// The task row serializes completion with imports and overlay edits across replicas.
+func changeCompletion(task *coremodel.Task, attempt string, completed bool, actor string, now time.Time) error {
+	if attempt != taskAttemptID(task) {
+		return errConflict
+	}
+	if completed && ((task.Status != coremodel.TaskStatusPendingInterpretation && task.Status != coremodel.TaskStatusCompleted) ||
+		(task.ExecutionPhase != "" && task.ExecutionPhase != "idle" && task.ExecutionPhase != "terminal") ||
+		(task.ResultImportStatus != "" && task.ResultImportStatus != coremodel.ResultImportStatusSuccess)) {
+		return errConflict
+	}
+	if (task.InterpretationCompletedAt != nil) == completed {
+		return nil
+	}
+	if completed {
+		task.InterpretationCompletedAt = &now
+		task.InterpretationCompletedBy = actor
+	} else {
+		task.InterpretationCompletedAt = nil
+		task.InterpretationCompletedBy = ""
+	}
+	return nil
+}
+
+func (h *TaskHandler) SetInterpretationCompleted(c *gin.Context) {
+	if !hasBusinessPermission(c, h.deps, "interpretation_reports.manage") {
+		return
+	}
+	db := requireDB(c, h.deps)
+	if db == nil {
+		return
+	}
+	var req struct {
+		Completed *bool  `json:"completed" binding:"required"`
+		AttemptID string `json:"attemptId" binding:"required"`
+	}
+	if c.ShouldBindJSON(&req) != nil {
+		response.ErrorBadRequest(c, "completed and attemptId are required")
+		return
+	}
+	_, actor, _, _ := middleware.GetCurrentUser(c)
+	id := c.Param("id")
+	var task coremodel.Task
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := applyOrgScope(tx, c, h.deps).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? OR uuid = ?", id, id).First(&task).Error; err != nil {
+			return err
+		}
+		if err := changeCompletion(&task, req.AttemptID, *req.Completed, actor, time.Now().UTC()); err != nil {
+			return err
+		}
+		return tx.Model(&task).Select("interpretation_completed_at", "interpretation_completed_by").Updates(&task).Error
+	})
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		response.ErrorNotFound(c, "task not found")
+	case errors.Is(err, errConflict):
+		response.ErrorConflict(c, "task is not ready or execution attempt changed")
+	case err != nil:
+		response.ErrorInternal(c, "failed to update interpretation")
+	default:
+		response.Success(c, taskDTO(&task))
+	}
 }

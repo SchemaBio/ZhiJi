@@ -1,0 +1,125 @@
+package somatic
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	octapp "github.com/SchemaBio/Octopus/pkg/app"
+	"github.com/SchemaBio/Octopus/pkg/coremodel"
+	"github.com/SchemaBio/Octopus/pkg/database"
+	"github.com/SchemaBio/ZhiJi/server/internal/config"
+	"github.com/SchemaBio/ZhiJi/server/internal/model"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+)
+
+// Run against an isolated test database. All schema and fixture writes roll back.
+func TestPostgresWorkbench(t *testing.T) {
+	dsn := os.Getenv("ZHIJI_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("ZHIJI_TEST_POSTGRES_DSN unset")
+	}
+	cfg := config.Load()
+	cfg.Database.DSN = dsn
+	cfg.Task.ArchiveDir = t.TempDir()
+	db, err := database.Open(cfg.Database, "release")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+	tx := db.Begin()
+	if tx.Error != nil {
+		t.Fatal(tx.Error)
+	}
+	defer tx.Rollback()
+	schema := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if err := tx.Exec("CREATE SCHEMA " + schema).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec("SET LOCAL search_path TO " + schema).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.AutoMigrate(append(model.SomaticModels(), &coremodel.Task{})...); err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.NewString()
+	task := coremodel.Task{UUID: id, ID: id, Name: "Test", Template: "tumor_single", InputJSON: "{}", Status: coremodel.TaskStatusPendingInterpretation, ResultImportStatus: coremodel.ResultImportStatusSuccess, ExecutionAttemptID: "a"}
+	if err := tx.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	for kind, payload := range map[string]string{
+		"context": `{"version":"v1","reference":{"declaredId":"hg19"}}`,
+		"hotspot": `{"datasetVersion":"v1","rows":[{"id":"row1","variant":{"gene":"Sample","chromosome":"1","position":33,"ref":"G","alt":"A"}}]}`,
+	} {
+		art := model.ResultArtifact{ID: uuid.NewString(), TaskUUID: id, ExecutionAttemptID: "a", Kind: kind, DataVersion: "v1", PayloadJSON: payload}
+		if err := tx.Create(&art).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := gin.New()
+	deps := &octapp.CoreDeps{Config: cfg, DB: tx, AuthMiddleware: func(c *gin.Context) {
+		c.Set("user_id", uint(1))
+		c.Set("email", "test@example.com")
+		c.Set("role", string(coremodel.SystemRoleSuperAdmin))
+	}}
+	if err := NewPlugin().RegisterRoutes(r, r.Group("/api/v1"), deps); err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, url, body string, status int) string {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/v1"+url, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != status {
+			t.Fatalf("%s: %d %s", url, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	taskURL := "/tasks/" + id
+	completion := taskURL + "/interpretation-completion"
+	view := taskURL + "/results/tables/hotspot/views"
+	focus := taskURL + "/results/rows/hotspot/row1/focus"
+	edit := `{"attemptId":"a","datasetVersion":"v1","adjustments":{"focused":true}}`
+	call("PUT", completion, `{"attemptId":"old","completed":true}`, 409)
+	call("PUT", completion, `{"attemptId":"a","completed":true}`, 200)
+	if !strings.Contains(call("GET", taskURL, "", 200), "test@example.com") {
+		t.Fatal("actor not persisted")
+	}
+	call("PUT", focus, edit, 409)
+	call("DELETE", taskURL, "", 409)
+	call("PUT", taskURL, `{"remark":"locked"}`, 409)
+	call("POST", taskURL+"/results/import", `{"summaryPath":"unavailable"}`, 409)
+	call("PUT", view, `{"name":"example","state":{},"expectedVersion":0}`, 200)
+	call("POST", view, `{"name":"example","state":{},"expectedVersion":0}`, 409)
+	call("POST", view, `{"name":"example","state":{},"expectedVersion":1}`, 200)
+	call("PUT", completion, `{"attemptId":"a","completed":false}`, 200)
+	call("PUT", focus, edit, 200)
+	call("PUT", focus, edit, 409)
+	body := call("GET", "/history/sync?table=hotspot", "", 200)
+	var data struct {
+		Data struct {
+			Rows []struct {
+				ID     string
+				Fields map[string]string
+			}
+		}
+	}
+	if json.Unmarshal([]byte(body), &data) != nil || len(data.Data.Rows) != 1 || data.Data.Rows[0].Fields["gene"] != "Sample" {
+		t.Fatal(body)
+	}
+	call("GET", "/history/focuses/"+data.Data.Rows[0].ID, "", 200)
+	call("GET", "/dashboard/stats", "", 200)
+	call("GET", "/tasks/stats", "", 200)
+	call("GET", taskURL+"/progress", "", 200)
+	call("GET", taskURL+"/logs", "", 200)
+	call("POST", taskURL+"/downloads/prepare", "", 200)
+	call("GET", taskURL+"/downloads/files/zip?attempt=a&version=v1", "", 200)
+}

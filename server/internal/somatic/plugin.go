@@ -228,15 +228,25 @@ func (*Plugin) RegisterRoutes(_ *gin.Engine, v1 *gin.RouterGroup, deps *octapp.C
 	// Somatic tasks and interpretation results
 	taskHandler := handler.NewTaskHandler(deps)
 	resultHandler := handler.NewResultHandler(deps)
+	v1.GET("/dashboard/stats", authMW, taskHandler.Stats)
+	v1.GET("/history/sync", authMW, resultHandler.History)
+	v1.GET("/history/focuses/:focus", authMW, resultHandler.History)
 	tasks := v1.Group("/tasks")
 	tasks.Use(authMW)
 	{
+		tasks.GET("/stats", taskHandler.Stats)
+		tasks.GET("/:id/logs", resultHandler.TaskLogs)
+		tasks.GET("/:id/progress", resultHandler.TaskProgress)
 		tasks.GET("", taskHandler.List)
 		tasks.GET("/:id", taskHandler.Get)
 		tasks.POST("", taskHandler.Create)
 		tasks.PUT("/:id", taskHandler.Update)
+		tasks.PUT("/:id/interpretation-completion", taskHandler.SetInterpretationCompleted)
 		tasks.DELETE("/:id", taskHandler.Delete)
 		tasks.GET("/:id/sample", resultHandler.GetTaskSample)
+		if !deps.Config.IsSaaS() {
+			handler.RegisterDownloads(tasks, deps.Config.Task.ArchiveDir, resultHandler.LoadDownloads)
+		}
 
 		// Result interpretation routes
 		results := tasks.Group("/:id/results")
@@ -257,6 +267,7 @@ func (*Plugin) RegisterRoutes(_ *gin.Engine, v1 *gin.RouterGroup, deps *octapp.C
 			// Saved filter presets / views
 			results.GET("/tables/:table/views", resultHandler.ListSavedViews)
 			results.POST("/tables/:table/views", resultHandler.SaveView)
+			results.PUT("/tables/:table/views", resultHandler.SaveView)
 			results.DELETE("/tables/:table/views/:viewId", resultHandler.DeleteSavedView)
 
 			// Row-level review overlays & audit history
@@ -266,10 +277,7 @@ func (*Plugin) RegisterRoutes(_ *gin.Engine, v1 *gin.RouterGroup, deps *octapp.C
 			results.GET("/rows/:table/:rowId/history", resultHandler.GetRowHistory)
 
 			// IGV alignment & variant tracks
-			results.GET("/igv", resultHandler.GetIGVSession)
-			results.POST("/igv/urls", resultHandler.GetIGVTrackURLs)
-			results.GET("/igv/file", resultHandler.ServeIGVFile)
-			results.GET("/igv/snapshot", resultHandler.GetIGVSnapshot)
+			resultHandler.RegisterIGV(results)
 		}
 	}
 

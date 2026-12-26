@@ -50,11 +50,17 @@ interface StartUploadOptions {
   onAccepted?: () => void;
 }
 
+interface QueuedUpload {
+  id: number;
+  fileNames: string[];
+}
+
 interface UploadContextValue {
   capacity: UploadStorageStats | null;
   refreshCapacity: () => Promise<UploadStorageStats>;
   queuedCount: number;
-  retries: Record<string, { progress: number; status: 'uploading' | 'completed' | 'failed'; error?: string }>;
+  queuedUploads: QueuedUpload[];
+  retries: Record<string, { fileName: string; progress: number; status: 'uploading' | 'completed' | 'failed'; error?: string }>;
   retryFile: (id: string, file: File) => Promise<void>;
   activeUpload: GlobalUploadState | null;
   canceling: boolean;
@@ -122,7 +128,9 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   const activeUploadRef = React.useRef<GlobalUploadState | null>(activeUpload);
   const uploadRunRef = React.useRef<UploadRun | null>(null);
   const queueRef = React.useRef<Promise<void>>(Promise.resolve());
-  const [queuedCount, setQueuedCount] = React.useState(0);
+  const nextQueuedUploadId = React.useRef(0);
+  const [queuedUploads, setQueuedUploads] = React.useState<QueuedUpload[]>([]);
+  const queuedCount = queuedUploads.length;
   const [capacity, setCapacity] = React.useState<UploadStorageStats | null>(null);
   const capacityRef = React.useRef<UploadCapacity | null>(null);
   if (!capacityRef.current) capacityRef.current = new UploadCapacity(getUploadStorageStats, setCapacity);
@@ -142,10 +150,11 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     const controller = new AbortController();
     retryControllers.current.set(id, controller);
     // The provider owns transfers, so route components can unmount freely.
-    setRetries(current => ({ ...current, [id]: { status: 'uploading', progress: 0 } }));
+    const fileName = file.name;
+    setRetries(current => ({ ...current, [id]: { fileName, status: 'uploading', progress: 0 } }));
     try {
-      await retryDataAsset(id, file, progress => setRetries(current => ({ ...current, [id]: { status: 'uploading', progress } })), controller.signal);
-      setRetries(current => ({ ...current, [id]: { status: 'completed', progress: 100 } }));
+      await retryDataAsset(id, file, progress => setRetries(current => ({ ...current, [id]: { fileName, status: 'uploading', progress } })), controller.signal);
+      setRetries(current => ({ ...current, [id]: { fileName, status: 'completed', progress: 100 } }));
       updateUploadState(current => current ? { ...current, files: current.files.filter(item => item.fileId !== id) } : current);
     } catch (cause) {
       setRetries(current => ({ ...current, [id]: { ...current[id], status: 'failed', error: errorText(cause, t) } }));
@@ -373,9 +382,13 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     const ticket = options.quotaBytes && options.quotaBytes > 0
       ? await capacityRef.current!.admit(restoring ? 0 : (options.read1?.size ?? 0) + (options.read2?.size ?? 0), options.quotaBytes)
       : undefined;
-    setQueuedCount(count => count + 1);
+    const queuedUpload = {
+      id: nextQueuedUploadId.current++,
+      fileNames: [options.read1, options.read2].flatMap(file => file ? [file.name] : []),
+    };
+    setQueuedUploads(current => [...current, queuedUpload]);
     const pending = queueRef.current.catch(() => undefined).then(() => {
-      setQueuedCount(count => count - 1);
+      setQueuedUploads(current => current.filter(upload => upload.id !== queuedUpload.id));
       if (ticket) capacityRef.current!.starting(ticket);
       return executeUpload(options, ticket);
     }).finally(() => {
@@ -496,7 +509,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     setActiveUpload(null);
   }, [cleanupMultipartSessions, persist]);
 
-  return <UploadContext.Provider value={{ capacity, refreshCapacity, queuedCount, retries, retryFile, activeUpload, canceling: activeUpload?.status === 'canceling', startUpload, cancelFile, forgetFile, pruneFiles, markFileFailed, cancelUpload, clearUpload }}>{children}</UploadContext.Provider>;
+  return <UploadContext.Provider value={{ capacity, refreshCapacity, queuedCount, queuedUploads, retries, retryFile, activeUpload, canceling: activeUpload?.status === 'canceling', startUpload, cancelFile, forgetFile, pruneFiles, markFileFailed, cancelUpload, clearUpload }}>{children}</UploadContext.Provider>;
 }
 
 export function useUpload() {

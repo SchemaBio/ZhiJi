@@ -210,7 +210,7 @@
   "selfHostedDownloads": {
     "description": "准备结果包后下载，BAM 和索引等归档文件也可单独下载。",
     "resultZIP": "分析结果 ZIP",
-    "zipDescription": "包含已归档的分析报告、VCF 和质控结果，不包含 BAM 与原始测序数据。",
+    "zipDescription": "包含已导入的 Parquet 结果、质控及解读数据和可用的 VCF。BAM 和索引可单独下载。",
     "downloadZIP": "下载结果 ZIP",
     "prepareZIP": "准备结果 ZIP",
     "individualFiles": "单独下载归档文件"
@@ -3334,6 +3334,14 @@
     "searchAll": "搜索覆盖全部记录"
   },
   "uploadExperience": {
+    "waiting": "等待上传",
+    "batchCount": "{count} 组",
+    "openDataCenter": "前往数据中心",
+    "retrying": "正在重传",
+    "navigationHint": "上传完成前，请勿刷新或关闭此标签页。",
+    "fastqExtension": "支持的文件扩展名为.fastq, .fq, .fastq.gz, .fq.gz",
+    "vcfExtension": "支持的文件扩展名为.vcf, .vcf.gz, .vcf.bgz",
+    "fileExtension": "支持的文件扩展名为.fastq, .fq, .fastq.gz, .fq.gz, .vcf, .vcf.gz, .vcf.bgz",
     "addToQueue": "加入上传队列",
     "queueHint": "可连续添加多组 FASTQ；同组双端并行上传，组间排队。等待中：{p0} 组。",
     "dismissRecovery": "关闭恢复提示",

@@ -210,7 +210,7 @@
   "selfHostedDownloads": {
     "description": "Prepare a result package to download, or download archived files such as BAMs and indexes individually.",
     "resultZIP": "Analysis results ZIP",
-    "zipDescription": "Includes archived analysis reports, VCFs and QC results. Excludes BAMs and raw sequencing data.",
+    "zipDescription": "Includes imported Parquet tables, QC and interpretation data, and available VCF files. BAM files and their indexes are separate downloads.",
     "downloadZIP": "Download results ZIP",
     "prepareZIP": "Prepare results ZIP",
     "individualFiles": "Download individual archived files"
@@ -3334,6 +3334,14 @@
     "searchAll": "Search covers all records"
   },
   "uploadExperience": {
+    "waiting": "Queued",
+    "batchCount": "{count, plural, one {# batch} other {# batches}}",
+    "openDataCenter": "Go to data center",
+    "retrying": "Retrying uploads",
+    "navigationHint": "Keep this tab open and avoid refreshing it until uploads finish.",
+    "fastqExtension": "Supported file extensions are .fastq, .fq, .fastq.gz, .fq.gz",
+    "vcfExtension": "Supported file extensions are .vcf, .vcf.gz, .vcf.bgz",
+    "fileExtension": "Supported file extensions are .fastq, .fq, .fastq.gz, .fq.gz, .vcf, .vcf.gz, .vcf.bgz",
     "addToQueue": "Add to upload queue",
     "queueHint": "Add multiple FASTQ pairs. Both reads upload together; pairs are queued. Waiting: {p0}.",
     "dismissRecovery": "Dismiss recovery notice",

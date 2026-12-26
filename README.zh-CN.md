@@ -49,7 +49,16 @@ pnpm install
 pnpm dev                    # 默认监听 :3002
 ```
 
-> 说明：当前 `server/` 是基于 `Octopus` 插件框架的干净体细胞开发骨架，已包含认证、用户管理、项目、肿瘤样本、任务（含 `schema-somatic` 目录校验并拒绝执行 `planned` 流程）、模板/流程查询与健康检查。结果导入、Parquet 引擎挂载、Sepiida 进度同步及体细胞 AI 解读引擎将在后续迭代中按体细胞业务需求逐项接入。
+## 结果解读与自部署
+
+- 已导入的任务支持 Parquet 查询、体细胞筛选预设、逐行复核、历史关注记录和解读锁定。完成解读后，必须先重新开放才能修改任务、变异或重新导入。查看结果、下载和保存筛选条件仍可用。
+- 历史检出按当前执行批次汇总曾经关注过的记录，支持 SNV/InDel、基因 CNV、融合、热点、染色体 CNV 及胚系页签。缺少完整定位信息时单独显示。历史检出不代表全部样本的检出率。
+- 在容器内设置 `IGV_HG19_FASTA_PATH` 或 `IGV_HG38_FASTA_PATH`，并确保同目录有对应的 `.fai` 文件。参考文件及导入时记录的轨道文件需在服务进程中可读。浏览器可以回看当前结果版本下已保存的位点截图。
+- 自部署的 `ARCHIVE_DIR` 应持久化并限制访问权限。`igv-snapshots` 保存截图，`result-packages` 缓存 ZIP。BAM 及其索引单独下载。当前未自动清理这些缓存，部署时应纳入数据留存管理。
+- `preview` 只监听本机，默认允许前端来源 `http://localhost:3002`。可用 `--cors-origin` 指定其他开发地址。预览的关注记录、锁定和筛选预设随进程结束清空，截图与 ZIP 保留在 `--data-dir` 下。
+- 任务页面支持读取数据库状态、Sepiida 运行信息和日志。自部署服务尚未接通上传存储和任务自动调度。已完成流程的结果可用 `zhiji-server import-somatic` 导入。
+
+可将 `ZHIJI_TEST_POSTGRES_DSN` 指向独立测试库，再执行 `go test -count=1 ./internal/somatic -run TestPostgresWorkbench` 验证数据库接口。测试在临时 schema 中运行，结束后回滚。
 
 ## Docker
 

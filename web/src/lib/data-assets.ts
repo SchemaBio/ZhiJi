@@ -1,3 +1,4 @@
+import { FASTQ_FILENAME_PATTERN, VCF_FILENAME_PATTERN } from './upload-formats';
 import { LocalizedError } from '@/i18n/errors';
 import {
   api, completeMultipartUpload, confirmUpload, initMultipartUpload,
@@ -345,6 +346,9 @@ export async function uploadDataFiles(
 ): Promise<UploadBatchResult> {
   if (!read1 && !read2) throw new LocalizedError("common.selectAtLeastOneFile7487f9");
   if (read1 && read2) {
+    if (!FASTQ_FILENAME_PATTERN.test(read1.name) || !FASTQ_FILENAME_PATTERN.test(read2.name)) {
+      throw new LocalizedError('uploadExperience.fastqExtension');
+    }
     const job = await requestPairedUploadJob(
       read1,
       read2,
@@ -414,7 +418,11 @@ export async function uploadDataFiles(
     }
   }
   const file = (read1 ?? read2) as File;
-  const readType = /\.vcf(?:\.gz|\.bgz)?$/i.test(file.name) ? 'vcf' : read1 ? 'read1' : 'read2';
+  const isVCF = VCF_FILENAME_PATTERN.test(file.name);
+  if (!isVCF && !FASTQ_FILENAME_PATTERN.test(file.name)) {
+    throw new LocalizedError('uploadExperience.fileExtension');
+  }
+  const readType = isVCF ? 'vcf' : read1 ? 'read1' : 'read2';
   const signal = read1 ? signals?.read1 : signals?.read2;
   let startedFileId: string | undefined;
   const singleCallbacks: UploadCallbacks = {

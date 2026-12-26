@@ -33,6 +33,11 @@ function label(field: string, t: TextTranslator = chineseText): string {
   return common[field] ?? field.replaceAll('_', ' ');
 }
 
+function isColumnView(view: { stateJson: string }) {
+  try { return !JSON.parse(view.stateJson).somaticFilter; }
+  catch { return false; }
+}
+
 export function ParquetColumnFilterBar({
   taskId, table,
   columns,
@@ -68,7 +73,7 @@ export function ParquetColumnFilterBar({
     if(!viewsURL)return;
     const controller=new AbortController();
     setViews([]);setViewName('');setSelectedView('');setViewMessage('');setViewSaving(false);
-    void api.get<typeof views>(viewsURL,{signal:controller.signal}).then(setViews).catch(cause=>{if(!controller.signal.aborted)setViewMessage(cause instanceof Error ? errorText(cause, t):t("tasks.unableToLoadPreset699c0b"));});
+    void api.get<typeof views>(viewsURL,{signal:controller.signal}).then(rows=>setViews(rows.filter(isColumnView))).catch(cause=>{if(!controller.signal.aborted)setViewMessage(cause instanceof Error ? errorText(cause, t):t("tasks.unableToLoadPreset699c0b"));});
     return()=>controller.abort();
   },[viewsURL]);
   React.useEffect(()=>{
@@ -87,8 +92,8 @@ export function ParquetColumnFilterBar({
     try {
       const current=views.find(v=>v.name===viewName.trim());
       await api.put(viewsURL,{name:viewName.trim(),state:{...stateRef.current,page:1},expectedVersion:current?.version??0});
-      const next=await api.get<typeof views>(viewsURL);if(scopeRef.current===scope){setViews(next);setViewMessage(t("tasks.personalFilterPresetSavedAvailableAcrossDevicese9df2f"));}
-    }catch(cause){if(scopeRef.current===scope){setViewMessage(cause instanceof Error ? errorText(cause, t):t("tasks.unableToSavePreset53b908"));try{const next=await api.get<typeof views>(viewsURL);if(scopeRef.current===scope)setViews(next);}catch{/* keep current choices */}}}
+      const next=await api.get<typeof views>(viewsURL);if(scopeRef.current===scope){setViews(next.filter(isColumnView));setViewMessage(t("tasks.personalFilterPresetSavedAvailableAcrossDevicese9df2f"));}
+    }catch(cause){if(scopeRef.current===scope){setViewMessage(cause instanceof Error ? errorText(cause, t):t("tasks.unableToSavePreset53b908"));try{const next=await api.get<typeof views>(viewsURL);if(scopeRef.current===scope)setViews(next.filter(isColumnView));}catch{/* keep current choices */}}}
     finally{if(scopeRef.current===scope)setViewSaving(false);}
   };
   const applyView=()=>{const v=views.find(v=>v.name===selectedView);if(v){try{onChange({...JSON.parse(v.stateJson),page:1});setViewName(v.name);setViewMessage(t("tasks.personalFilterPresetRestored3fe5d8"));}catch{setViewMessage(t("tasks.invalidFilterPresetdd7436"));}}};

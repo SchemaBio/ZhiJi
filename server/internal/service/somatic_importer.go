@@ -8,6 +8,7 @@ import (
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -229,10 +230,35 @@ func ResolveHostPath(p string) string {
 	return p
 }
 
+var ErrImportLocked = errors.New("interpretation locked or execution attempt changed")
+
 // ImportSomaticSummary ingests a schema-somatic summary.json, writes immutable Parquet datasets
 // (unfiltered full records + soft tags), builds ResultContext/Biomarkers/Chemotherapy/IGV JSONs,
 // and persists metadata in db (if non-nil).
 func ImportSomaticSummary(ctx context.Context, db *gorm.DB, opts ImportOptions) (*ImportReport, error) {
+	if db == nil {
+		return importSummary(ctx, nil, opts)
+	}
+	var report *ImportReport
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var task coremodel.Task
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", opts.TaskUUID).First(&task).Error; err != nil {
+			return err
+		}
+		if task.InterpretationCompletedAt != nil || (task.ExecutionAttemptID != "" && opts.AttemptID != "" && task.ExecutionAttemptID != opts.AttemptID) {
+			return ErrImportLocked
+		}
+		if opts.AttemptID == "" {
+			opts.AttemptID = task.ExecutionAttemptID
+		}
+		var err error
+		report, err = importSummary(ctx, tx, opts)
+		return err
+	})
+	return report, err
+}
+
+func importSummary(ctx context.Context, db *gorm.DB, opts ImportOptions) (*ImportReport, error) {
 	summaryFile := ResolveHostPath(opts.SummaryPath)
 	rawSummary, err := os.ReadFile(summaryFile)
 	if err != nil {

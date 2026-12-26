@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -80,6 +79,9 @@ func (h *ResultHandler) GetTaskSample(c *gin.Context) {
 
 // ImportSummary triggers local import of a schema-somatic summary.json for a task.
 func (h *ResultHandler) ImportSummary(c *gin.Context) {
+	if !hasBusinessPermission(c, h.deps, "tasks.manage") {
+		return
+	}
 	task, db := h.findTask(c)
 	if task == nil {
 		return
@@ -102,6 +104,10 @@ func (h *ResultHandler) ImportSummary(c *gin.Context) {
 		Assembly:       req.Assembly,
 		AttemptID:      taskAttemptID(task),
 	})
+	if errors.Is(err, service.ErrImportLocked) {
+		response.ErrorConflict(c, "interpretation locked or attempt changed")
+		return
+	}
 	if err != nil {
 		response.ErrorInternal(c, "somatic result import failed: "+err.Error())
 		return
@@ -219,6 +225,10 @@ func (h *ResultHandler) GetOncologyTab(c *gin.Context) {
 		return
 	}
 	tab := strings.TrimSpace(c.Param("tab"))
+	if tab == "igv" || tab == "context" {
+		response.ErrorNotFound(c, "unknown oncology tab")
+		return
+	}
 	attemptID := taskAttemptID(task)
 
 	// 1. Direct JSON artifact (biomarkers, chemotherapy, hotspot, germline)
@@ -581,6 +591,9 @@ func (h *ResultHandler) GetRowAdjustment(c *gin.Context) {
 
 // SaveRowAdjustment persists an optimistic-locked overlay edit and records an audit event.
 func (h *ResultHandler) SaveRowAdjustment(c *gin.Context) {
+	if !hasBusinessPermission(c, h.deps, "interpretation_reports.manage") {
+		return
+	}
 	task, db := h.findTask(c)
 	if task == nil {
 		return
@@ -604,7 +617,7 @@ func (h *ResultHandler) SaveRowAdjustment(c *gin.Context) {
 		Adjustments     map[string]interface{} `json:"adjustments"`
 		Reason          string                 `json:"reason"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil || req.Adjustments == nil {
+	if err := c.ShouldBindJSON(&req); err != nil || req.Adjustments == nil || strings.TrimSpace(req.AttemptID) == "" || strings.TrimSpace(req.DatasetVersion) == "" {
 		response.ErrorBadRequest(c, "invalid adjustment payload")
 		return
 	}
@@ -618,11 +631,30 @@ func (h *ResultHandler) SaveRowAdjustment(c *gin.Context) {
 			return
 		}
 	}
-	attemptID := firstNonEmpty(req.AttemptID, taskAttemptID(task))
+	attemptID := req.AttemptID
 
 	var saved model.ResultRowAdjustment
 	var merged map[string]interface{}
 	err := db.Transaction(func(tx *gorm.DB) error {
+		var locked coremodel.Task
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", task.UUID).First(&locked).Error; err != nil {
+			return err
+		}
+		if locked.InterpretationCompletedAt != nil || taskAttemptID(&locked) != attemptID {
+			return errConflict
+		}
+		var version string
+		source := tx.Model(&model.ResultDataset{}).Where("table_name = ?", table)
+		switch table {
+		case "hotspot", "germline", "biomarkers", "chemotherapy":
+			source = tx.Model(&model.ResultArtifact{}).Where("kind = ?", table)
+		}
+		if err := source.Where("task_uuid = ? AND execution_attempt_id = ?", task.UUID, attemptID).Select("data_version").Scan(&version).Error; err != nil {
+			return err
+		}
+		if version == "" || version != req.DatasetVersion {
+			return errConflict
+		}
 		var current model.ResultRowAdjustment
 		err := tx.Where("task_uuid = ? AND execution_attempt_id = ? AND table_key = ? AND row_id = ?", task.UUID, attemptID, table, rowID).First(&current).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -649,9 +681,11 @@ func (h *ResultHandler) SaveRowAdjustment(c *gin.Context) {
 		beforeBytes, _ := json.Marshal(beforeMap)
 
 		var maxRev uint64
-		tx.Model(&model.ResultRowAdjustment{}).
+		if err := tx.Model(&model.ResultRowAdjustment{}).
 			Where("task_uuid = ? AND execution_attempt_id = ? AND table_key = ?", task.UUID, attemptID, table).
-			Select("COALESCE(MAX(revision), 0)").Scan(&maxRev)
+			Select("COALESCE(MAX(revision), 0)").Scan(&maxRev).Error; err != nil {
+			return err
+		}
 
 		nextVer := current.Version + 1
 		nextRev := maxRev + 1
@@ -678,6 +712,7 @@ func (h *ResultHandler) SaveRowAdjustment(c *gin.Context) {
 					"version":          nextVer,
 					"revision":         nextRev,
 					"adjustments_json": string(afterBytes),
+					"dataset_version":  version,
 					"updated_by":       email,
 					"updated_at":       time.Now().UTC(),
 				})
@@ -707,7 +742,7 @@ func (h *ResultHandler) SaveRowAdjustment(c *gin.Context) {
 		return tx.Create(&ev).Error
 	})
 	if errors.Is(err, errConflict) {
-		response.ErrorConflict(c, "row adjustment version conflict; refresh and retry")
+		response.ErrorConflict(c, "interpretation locked or result version changed; refresh and retry")
 		return
 	}
 	if err != nil {
@@ -777,7 +812,8 @@ func (h *ResultHandler) ListSavedViews(c *gin.Context) {
 		}
 	}
 	var rows []model.ResultSavedView
-	if err := db.Where("task_uuid = ? AND table_key = ? AND (user_id = ? OR scope = 'org')", task.UUID, table, uid).
+	orgID, _ := middleware.GetCurrentOrg(c)
+	if err := db.Where("tenant_id = ? AND task_uuid = ? AND table_key = ? AND (user_id = ? OR scope = 'org')", orgID, task.UUID, table, uid).
 		Order("updated_at DESC").Find(&rows).Error; err != nil {
 		response.ErrorInternal(c, "failed to load saved views")
 		return
@@ -823,11 +859,11 @@ func (h *ResultHandler) SaveView(c *gin.Context) {
 	var saved model.ResultSavedView
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var current model.ResultSavedView
-		err := tx.Where("tenant_id = ? AND task_uuid = ? AND user_id = ? AND table_key = ? AND name = ?", orgID, task.UUID, uid, table, name).First(&current).Error
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND task_uuid = ? AND user_id = ? AND table_key = ? AND name = ?", orgID, task.UUID, uid, table, name).First(&current).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if current.ID != "" && req.ExpectedVersion > 0 && current.Version != req.ExpectedVersion {
+		if current.Version != req.ExpectedVersion {
 			return errConflict
 		}
 		if current.ID == "" {
@@ -842,7 +878,11 @@ func (h *ResultHandler) SaveView(c *gin.Context) {
 				Version:   1,
 				StateJSON: string(req.State),
 			}
-			return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&saved).Error
+			result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&saved)
+			if result.Error == nil && result.RowsAffected == 0 {
+				return errConflict
+			}
+			return result.Error
 		}
 		saved = current
 		saved.Version++
@@ -884,156 +924,4 @@ func (h *ResultHandler) DeleteSavedView(c *gin.Context) {
 		return
 	}
 	response.Success(c, gin.H{"deleted": true})
-}
-
-// GetIGVSession returns the IGV session descriptor for the task.
-func (h *ResultHandler) GetIGVSession(c *gin.Context) {
-	task, db := h.findTask(c)
-	if task == nil {
-		return
-	}
-	attemptID := taskAttemptID(task)
-	var art model.ResultArtifact
-	if err := db.Where("task_uuid = ? AND execution_attempt_id = ? AND kind = ?", task.UUID, attemptID, "igv").First(&art).Error; err != nil {
-		response.Success(c, gin.H{
-			"transport":          "api",
-			"taskUuid":           task.UUID,
-			"executionAttemptId": attemptID,
-			"version":            "none",
-			"available":          false,
-			"reason":             "IGV tracks not imported",
-			"reference":          gin.H{"available": false},
-			"tracks":             []interface{}{},
-		})
-		return
-	}
-	var payload map[string]interface{}
-	_ = json.Unmarshal([]byte(art.PayloadJSON), &payload)
-	// Strip host file paths before returning descriptor
-	if tracks, ok := payload["tracks"].([]interface{}); ok {
-		clean := make([]map[string]interface{}, 0, len(tracks))
-		for _, t := range tracks {
-			if tm, ok := t.(map[string]interface{}); ok {
-				cp := make(map[string]interface{}, len(tm))
-				for k, v := range tm {
-					if k == "filePath" || k == "indexPath" {
-						continue
-					}
-					cp[k] = v
-				}
-				clean = append(clean, cp)
-			}
-		}
-		payload["tracks"] = clean
-	}
-	response.Success(c, payload)
-}
-
-// GetIGVTrackURLs returns API-proxied URLs for requested IGV tracks.
-func (h *ResultHandler) GetIGVTrackURLs(c *gin.Context) {
-	task, db := h.findTask(c)
-	if task == nil {
-		return
-	}
-	var req struct {
-		Version  string   `json:"version"`
-		TrackIDs []string `json:"trackIds"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ErrorBadRequest(c, "invalid igv track request")
-		return
-	}
-	attemptID := taskAttemptID(task)
-	var art model.ResultArtifact
-	if err := db.Where("task_uuid = ? AND execution_attempt_id = ? AND kind = ?", task.UUID, attemptID, "igv").First(&art).Error; err != nil {
-		response.ErrorNotFound(c, "igv session not found")
-		return
-	}
-	var payload map[string]interface{}
-	_ = json.Unmarshal([]byte(art.PayloadJSON), &payload)
-	wanted := map[string]bool{}
-	for _, id := range req.TrackIDs {
-		wanted[id] = true
-	}
-	out := make([]gin.H, 0)
-	if tracks, ok := payload["tracks"].([]interface{}); ok {
-		for _, t := range tracks {
-			tm, ok := t.(map[string]interface{})
-			if !ok {
-				continue
-			}
-			id, _ := tm["id"].(string)
-			if len(wanted) > 0 && !wanted[id] {
-				continue
-			}
-			baseURL := fmt.Sprintf("/v1/tasks/%s/results/igv/file?trackId=%s&kind=data", url.PathEscape(task.UUID), url.QueryEscape(id))
-			entry := gin.H{"id": id, "url": baseURL}
-			if hasIdx, _ := tm["hasIndex"].(bool); hasIdx {
-				entry["indexURL"] = fmt.Sprintf("/v1/tasks/%s/results/igv/file?trackId=%s&kind=index", url.PathEscape(task.UUID), url.QueryEscape(id))
-			}
-			out = append(out, entry)
-		}
-	}
-	response.Success(c, gin.H{
-		"transport": "api",
-		"tracks":    out,
-		"expiresAt": time.Now().UTC().Add(1 * time.Hour).Format(time.RFC3339),
-	})
-}
-
-// ServeIGVFile serves Range-capable BAM/BAI/VCF files for IGV.js.
-func (h *ResultHandler) ServeIGVFile(c *gin.Context) {
-	task, db := h.findTask(c)
-	if task == nil {
-		return
-	}
-	trackID := strings.TrimSpace(c.Query("trackId"))
-	kind := firstNonEmpty(c.Query("kind"), "data")
-	attemptID := taskAttemptID(task)
-	var art model.ResultArtifact
-	if err := db.Where("task_uuid = ? AND execution_attempt_id = ? AND kind = ?", task.UUID, attemptID, "igv").First(&art).Error; err != nil {
-		response.ErrorNotFound(c, "igv session not found")
-		return
-	}
-	var payload map[string]interface{}
-	_ = json.Unmarshal([]byte(art.PayloadJSON), &payload)
-	var targetPath string
-	if tracks, ok := payload["tracks"].([]interface{}); ok {
-		for _, t := range tracks {
-			tm, ok := t.(map[string]interface{})
-			if !ok || fmt.Sprint(tm["id"]) != trackID {
-				continue
-			}
-			if kind == "index" {
-				targetPath, _ = tm["indexPath"].(string)
-			} else {
-				targetPath, _ = tm["filePath"].(string)
-			}
-			break
-		}
-	}
-	if targetPath == "" {
-		response.ErrorNotFound(c, "igv track file not found")
-		return
-	}
-	f, err := os.Open(targetPath)
-	if err != nil {
-		response.ErrorNotFound(c, "igv file inaccessible")
-		return
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		response.ErrorInternal(c, "stat failed")
-		return
-	}
-	http.ServeContent(c.Writer, c.Request, filepath.Base(targetPath), st.ModTime(), f)
-}
-
-// GetIGVSnapshot returns unavailable status when no snapshot is stored yet.
-func (h *ResultHandler) GetIGVSnapshot(c *gin.Context) {
-	if task, _ := h.findTask(c); task == nil {
-		return
-	}
-	response.Success(c, gin.H{"available": false, "locus": c.Query("locus")})
 }
