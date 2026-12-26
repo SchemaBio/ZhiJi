@@ -82,7 +82,8 @@ export function defaultSNVRules(mode: SomaticAnalysisMode, preset: Exclude<Somat
     maxNormalArtifactRatio: 0.2,
     excludeArtifactTags: true,
     codingImpactOnly: false,
-    exemptHotspot: true,
+    // Catalog membership alone is not evidence for a forced allele.
+    exemptHotspot: false,
     exemptMarked: true,
   };
 }

@@ -3935,7 +3935,7 @@
     "viewSaved": "Preset saved",
     "viewSaveFailed": "Save failed",
     "excludeArtifactTags": "Exclude PoN / strand bias / slippage / clustered tags",
-    "exemptHotspot": "Keep Hotspot sites",
+    "exemptHotspot": "Keep supported hotspots (enabled TLOD and ALT read thresholds still apply)",
     "exemptMarked": "Keep focused / pinned sites"
   }
 }

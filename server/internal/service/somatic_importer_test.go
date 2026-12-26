@@ -11,6 +11,37 @@ import (
 	"github.com/parquet-go/parquet-go"
 )
 
+func TestSomaticHotspotAltImport(t *testing.T) {
+	dir := t.TempDir()
+	vcf, out := filepath.Join(dir, "in.vcf"), filepath.Join(dir, "snv.parquet")
+	data := strings.Join([]string{
+		"##fileformat=VCFv4.2",
+		"#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tT",
+		"1\t123\t.\tA\tG,C,T\t.\tPASS\tHOTSPOT;HOTSPOT_ALT=0,1,1;TLOD=9,8,7\tGT:AD\t0/1:30,5,4,0",
+		"1\t124\t.\tA\tG\t.\tweak_evidence\tMSKCC_HOTSPOT;TLOD=1\tGT:AD\t0/1:30,1",
+		"1\t125\t.\tA\tG,T\t.\tPASS\tHOTSPOT_ALT=.,1;TLOD=8,9\tGT:AD\t0/1:30,6,7",
+	}, "\n") + "\n"
+	if err := os.WriteFile(vcf, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stats, hits, _, err := importSNVToParquet(vcf, out, false, "T", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := parquet.ReadFile[SNVParquetRow](out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 6 || stats.total != 6 || len(hits) != 2 {
+		t.Fatalf("rows=%d total=%d supported hotspots=%d", len(rows), stats.total, len(hits))
+	}
+	for i, want := range []bool{false, true, true, true, false, true} {
+		if rows[i].IsHotspot != want {
+			t.Errorf("row %d hotspot=%v, want %v", i, rows[i].IsHotspot, want)
+		}
+	}
+}
+
 func TestImportSomaticSummaryPairAndTumorOnly(t *testing.T) {
 	tmp := t.TempDir()
 

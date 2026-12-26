@@ -820,7 +820,13 @@ func importSNVToParquet(vcfPath, outParquet string, isPaired bool, tumorName, no
 		rpa := infoMap["RPA"]
 		_, hasHS1 := infoMap["HOTSPOT"]
 		_, hasHS2 := infoMap["MSKCC_HOTSPOT"]
-		isHotspot := hasHS1 || hasHS2
+		// HOTSPOT_ALT is Number=A. Keep missing entries in place and prefer it
+		// over legacy site-wide flags, which cannot distinguish sibling ALTs.
+		hotspotField, perAltHotspot := infoMap["HOTSPOT_ALT"]
+		var hotspotAlts []string
+		if perAltHotspot {
+			hotspotAlts = strings.Split(hotspotField, ",")
+		}
 
 		// Determine primary ALT index (highest TLOD, fallback 0)
 		primaryAltIdx := 0
@@ -883,6 +889,10 @@ func importSNVToParquet(vcfPath, outParquet string, isPaired bool, tumorName, no
 
 		isMulti := len(alts) > 1
 		for altIdx, alt := range alts {
+			isHotspot := hasHS1 || hasHS2
+			if perAltHotspot {
+				isHotspot = altIdx < len(hotspotAlts) && hotspotAlts[altIdx] == "1"
+			}
 			rowSeq++
 			rowID := fmt.Sprintf("%s:%d:%s>%s", chrom, pos, ref, alt)
 
@@ -1046,7 +1056,7 @@ func importSNVToParquet(vcfPath, outParquet string, isPaired bool, tumorName, no
 			if passesStrictDefaultSNV(&row, isPaired) {
 				stats.filtered++
 			}
-			if isHotspot && (effFilter == "PASS" || (tlod != nil && *tlod >= 6.3)) {
+			if isHotspot && tAltAD > 0 && (effFilter == "PASS" || (tlod != nil && *tlod >= 6.3)) {
 				hotspotRows = append(hotspotRows, buildOncologySNVRow(&row, "hotspot"))
 			}
 			if isPaired && strings.Contains(effFilter, "germline") && (impact == "HIGH" || strings.Contains(strings.ToLower(clinSig), "pathogenic")) {

@@ -3935,7 +3935,7 @@
     "viewSaved": "預設已儲存",
     "viewSaveFailed": "儲存失敗",
     "excludeArtifactTags": "排除 PoN / 鏈偏倚 / 滑移 / 聚集標籤",
-    "exemptHotspot": "Hotspot 位點強制保留",
+    "exemptHotspot": "保留有 ALT 支持的熱點（仍檢查啟用的 TLOD 和 ALT 讀數閾值）",
     "exemptMarked": "已關注/已置頂位點強制保留"
   }
 }

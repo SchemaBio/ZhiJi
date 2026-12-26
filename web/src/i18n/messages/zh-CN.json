@@ -3935,7 +3935,7 @@
     "viewSaved": "预设已保存",
     "viewSaveFailed": "保存失败",
     "excludeArtifactTags": "排除 PoN / 链偏倚 / 滑移 / 聚集标签",
-    "exemptHotspot": "Hotspot 位点强制保留",
+    "exemptHotspot": "保留有 ALT 支持的热点（仍检查启用的 TLOD 和 ALT 读数阈值）",
     "exemptMarked": "已关注/已置顶位点强制保留"
   }
 }

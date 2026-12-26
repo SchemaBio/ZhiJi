@@ -38,7 +38,7 @@ describe('somatic-filters compiler & SQL integration', () => {
     }
   });
 
-  it('compiles strict_default Pair SNV preset with NLOD guard, NAR guard, artifact tag exclusion, and hotspot/marked exemptions', () => {
+  it('keeps strict Pair guards for catalog hits and exempts marked rows', () => {
     const state = createSomaticFilterPreset('snv-indel', 'pair', 'strict_default');
     const ast = compileSomaticFilter(state);
     expect(ast).toBeDefined();
@@ -50,8 +50,19 @@ describe('somatic-filters compiler & SQL integration', () => {
     expect(sql).toContain('t."Normal_Artifact_Ratio"');
     expect(sql).toContain("string_split(COALESCE(CAST(t.\"Filter\" AS VARCHAR), ''), ';')");
     expect(sql).toContain("'panel_of_normals'");
-    expect(sql).toContain('t."is_hotspot"');
+    expect(sql).not.toContain('t."is_hotspot"');
     expect(sql).toContain('o.payload');
+  });
+
+  it('requires ALT support and enabled TLOD even for hotspot exemptions', () => {
+    const state = createSomaticFilterPreset('snv-indel', 'pair', 'sensitive');
+    const sql = compileWhereNode(compileSomaticFilter(state)!, SNV_COLS);
+    const rescue = sql.slice(sql.indexOf('t."is_hotspot"'));
+    expect(rescue).toContain('t."is_hotspot"');
+    expect(rescue).toContain('t."Tumor_Alt_AD"');
+    expect(rescue).toContain('>= 2');
+    expect(rescue).toContain('t."TLOD"');
+    expect(rescue).toContain('>= 4');
   });
 
   it('compiles Tumor-Only SNV preset without normal artifact ratio guard', () => {

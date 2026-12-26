@@ -3935,7 +3935,7 @@
     "viewSaved": "Preajuste guardado",
     "viewSaveFailed": "Error al guardar",
     "excludeArtifactTags": "Excluir etiquetas PoN / sesgo de cadena / deslizamiento / agrupados",
-    "exemptHotspot": "Conservar sitios Hotspot",
+    "exemptHotspot": "Conservar hotspots con lecturas ALT (se aplican los umbrales activos de TLOD y lecturas ALT)",
     "exemptMarked": "Conservar sitios destacados / fijados"
   }
 }

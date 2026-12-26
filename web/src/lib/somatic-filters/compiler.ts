@@ -28,11 +28,19 @@ function andAll(nodes: SomaticWhereNode[]): SomaticWhereNode | undefined {
   return { kind: 'and', children: nodes };
 }
 
-function wrapExemptions(core: SomaticWhereNode | undefined, exemptMarked: boolean, exemptHotspot = false): SomaticWhereNode | undefined {
+function wrapExemptions(core: SomaticWhereNode | undefined, exemptMarked: boolean, snv?: SNVFilterRules): SomaticWhereNode | undefined {
   if (!core) return undefined;
   const branches: SomaticWhereNode[] = [core];
-  if (exemptHotspot) {
-    branches.push({ kind: 'cmp', column: 'is_hotspot', op: '=', value: true });
+  if (snv?.exemptHotspot) {
+    // Force-genotyped catalog alleles include sites with no tumor evidence.
+    const supported: SomaticWhereNode[] = [
+      { kind: 'cmp', column: 'is_hotspot', op: '=', value: true },
+      { kind: 'cmp', column: 'Tumor_Alt_AD', op: '>=', value: snv.minTumorAltAdEnabled ? Math.max(1, snv.minTumorAltAd) : 1 },
+    ];
+    if (snv.minTlodEnabled) {
+      supported.push({ kind: 'cmp', column: 'TLOD', op: '>=', value: snv.minTlod });
+    }
+    branches.push({ kind: 'and', children: supported });
   }
   if (exemptMarked) {
     branches.push({ kind: 'cmp', column: 'focused', op: '=', value: true });
@@ -48,7 +56,7 @@ function compileSNV(rules: SNVFilterRules, mode: SomaticAnalysisMode, executionM
     if (rules.codingImpactOnly) {
       preds.push({ kind: 'in', column: 'Impact', values: ['HIGH', 'MODERATE'] });
     }
-    return wrapExemptions(andAll(preds), rules.exemptMarked, rules.exemptHotspot);
+    return wrapExemptions(andAll(preds), rules.exemptMarked, rules);
   }
 
   if (rules.excludeArtifactTags) {
@@ -122,7 +130,7 @@ function compileSNV(rules: SNVFilterRules, mode: SomaticAnalysisMode, executionM
     preds.push({ kind: 'in', column: 'Impact', values: ['HIGH', 'MODERATE'] });
   }
 
-  return wrapExemptions(andAll(preds), rules.exemptMarked, rules.exemptHotspot);
+  return wrapExemptions(andAll(preds), rules.exemptMarked, rules);
 }
 
 function compileCNVGene(rules: CNVGeneFilterRules, executionMode: 'dynamic' | 'tag'): SomaticWhereNode | undefined {
