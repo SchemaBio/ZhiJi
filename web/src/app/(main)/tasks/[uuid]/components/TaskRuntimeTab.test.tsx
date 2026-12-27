@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tasksApi } from '@/lib/tasks';
+import { formatDateTime } from '@/lib/date-time';
 import type { TaskProgressResponse } from '@/types/task';
 import { TaskRuntimeTab } from './TaskRuntimeTab';
 
@@ -45,6 +46,46 @@ describe('TaskRuntimeTab', () => {
     const warning = await screen.findByText(/暂时无法查询工作流状态/);
     fireEvent.click(screen.getByRole('button', { name: '刷新' }));
     await waitFor(() => expect(warning).not.toBeInTheDocument());
+  });
+
+  it('shows the full attempt and keeps workflow steps and logs independently keyboard accessible', async () => {
+    const attempt = '9f1c2e3a-4b5d-6789-abcd-ef0123456789';
+    const start = '2026-12-18T14:43:16+08:00';
+    getProgress.mockResolvedValue(progressResponse({
+      attempt_id: attempt, execution_phase: 'running',
+      tasks: [{ id: 'step', workflow_id: 'wf', name: 'Somatic QC', job_name: 'qc', status: 'running', start_time: start }],
+    }));
+    getLogs.mockResolvedValue('QC started');
+    render(<TaskRuntimeTab taskId="task-1" initialStatus="running" />);
+    expect(await screen.findByText(attempt)).toBeVisible();
+    const steps = screen.getByLabelText('工作流步骤');
+    expect(steps).toHaveAttribute('tabindex', '0');
+    expect(steps).toHaveTextContent('Somatic QC');
+    expect(steps).toHaveTextContent(formatDateTime(start));
+    expect(screen.getByLabelText('执行日志')).toHaveAttribute('tabindex', '0');
+    expect(screen.queryByText('实例')).toBeNull();
+  });
+
+  it('shows a waiting instance without assuming spot pricing', async () => {
+    getProgress.mockResolvedValue(progressResponse({
+      status: 'queued', progress: 0, vm_status: 'WAITING_CAPACITY', execution_phase: 'waiting_capacity',
+    }));
+    render(<TaskRuntimeTab taskId="task-1" initialStatus="queued" />);
+    expect(await screen.findByText('等待实例')).toBeVisible();
+    expect(screen.getByText('实例')).toBeVisible();
+    expect(screen.queryByText(/竞价/)).toBeNull();
+  });
+
+  it('resumes following from the latest logs button', async () => {
+    getProgress.mockResolvedValue(progressResponse());
+    getLogs.mockResolvedValue('line-1');
+    render(<TaskRuntimeTab taskId="task-1" initialStatus="running" />);
+    const logs = await screen.findByLabelText('执行日志');
+    Object.defineProperty(logs, 'scrollHeight', { value: 500 });
+    fireEvent.scroll(logs);
+    fireEvent.click(screen.getByRole('button', { name: '回到最新日志' }));
+    expect(logs.scrollTop).toBe(500);
+    expect(screen.queryByRole('button', { name: '回到最新日志' })).toBeNull();
   });
 
   it('shows analysis, node and Agent liveness as independent states and refreshes them', async () => {

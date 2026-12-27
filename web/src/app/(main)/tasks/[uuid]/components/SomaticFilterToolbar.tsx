@@ -565,7 +565,7 @@ function CNVGeneRulesEditor({
       <NumericField label="AMP CN ≥" value={rules.ampCn} step={0.2} min={2} onValue={v => onPatch({ ampCn: v })} />
       <NumericField label="|Z-Score| ≥" value={rules.minAbsZScore} step={0.5} min={0} onValue={v => onPatch({ minAbsZScore: v })} />
       <NumericField label="Exons ≥" value={rules.minAffectedExons} step={1} min={0} onValue={v => onPatch({ minAffectedExons: v })} />
-      <NumericField label="受累比例 ≥" value={rules.minAffectedFraction} step={0.05} min={0} max={1} onValue={v => onPatch({ minAffectedFraction: v })} />
+      <NumericField label={t('somaticFilter.affectedFractionMin')} value={rules.minAffectedFraction} step={0.05} min={0} max={1} onValue={v => onPatch({ minAffectedFraction: v })} />
       <label className="inline-flex cursor-pointer items-center gap-1.5 pl-1">
         <input type="checkbox" checked={rules.exemptMarked} onChange={e => onPatch({ exemptMarked: e.target.checked })} />
         <span>{t('somaticFilter.exemptMarked')}</span>
@@ -587,8 +587,8 @@ function CNVExonRulesEditor({
       <NumericField label="HET_DEL CN ≤" value={rules.hetDelCn} step={0.05} min={0} max={2} onValue={v => onPatch({ hetDelCn: v })} />
       <NumericField label="GAIN CN ≥" value={rules.gainCn} step={0.1} min={2} onValue={v => onPatch({ gainCn: v })} />
       <NumericField label="|Z-Score| ≥" value={rules.minAbsZScore} step={0.5} min={0} onValue={v => onPatch({ minAbsZScore: v })} />
-      <NumericField label="2-Exon 缺失 ≤" value={rules.subgenic2ExonHetDelCn} step={0.05} min={0} max={2} onValue={v => onPatch({ subgenic2ExonHetDelCn: v })} />
-      <NumericField label="2-Exon 扩增 ≥" value={rules.subgenic2ExonGainCn} step={0.1} min={2} onValue={v => onPatch({ subgenic2ExonGainCn: v })} />
+      <NumericField label={t('somaticFilter.twoExonDeletionMax')} value={rules.subgenic2ExonHetDelCn} step={0.05} min={0} max={2} onValue={v => onPatch({ subgenic2ExonHetDelCn: v })} />
+      <NumericField label={t('somaticFilter.twoExonGainMin')} value={rules.subgenic2ExonGainCn} step={0.1} min={2} onValue={v => onPatch({ subgenic2ExonGainCn: v })} />
       <NumericField label="1-Exon |Z| ≥" value={rules.singleExonMinZ} step={0.5} min={0} onValue={v => onPatch({ singleExonMinZ: v })} />
       <label className="inline-flex cursor-pointer items-center gap-1.5 pl-1">
         <input type="checkbox" checked={rules.exemptMarked} onChange={e => onPatch({ exemptMarked: e.target.checked })} />
@@ -609,11 +609,11 @@ function CNVChromRulesEditor({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <NumericField label="Probes ≥" value={rules.minProbes} step={1} min={0} onValue={v => onPatch({ minProbes: v })} />
-      <NumericField label="缺失 CN ≤" value={rules.delCnMax} step={0.1} min={0} max={2} onValue={v => onPatch({ delCnMax: v })} />
-      <NumericField label="扩增 CN ≥" value={rules.ampCnMin} step={0.1} min={2} onValue={v => onPatch({ ampCnMin: v })} />
+      <NumericField label={t('somaticFilter.deletionMax')} value={rules.delCnMax} step={0.1} min={0} max={2} onValue={v => onPatch({ delCnMax: v })} />
+      <NumericField label={t('somaticFilter.amplificationMin')} value={rules.ampCnMin} step={0.1} min={2} onValue={v => onPatch({ ampCnMin: v })} />
       <label className="inline-flex cursor-pointer items-center gap-1.5 pl-1">
         <input type="checkbox" checked={rules.excludeAntitarget} onChange={e => onPatch({ excludeAntitarget: e.target.checked })} />
-        <span>排除 Antitarget</span>
+        <span>{t('somaticFilter.excludeAntitarget')}</span>
       </label>
       <label className="inline-flex cursor-pointer items-center gap-1.5 pl-1">
         <input type="checkbox" checked={rules.exemptMarked} onChange={e => onPatch({ exemptMarked: e.target.checked })} />
@@ -673,11 +673,11 @@ function FusionRulesEditor({
       />
       <label className="inline-flex cursor-pointer items-center gap-1.5 pl-1">
         <input type="checkbox" checked={rules.excludeGermlinePon} onChange={e => onPatch({ excludeGermlinePon: e.target.checked })} />
-        <span>排除胚系/PoN</span>
+        <span>{t('somaticFilter.excludeGermlinePon')}</span>
       </label>
       <label className="inline-flex cursor-pointer items-center gap-1.5 pl-1">
         <input type="checkbox" checked={rules.excludeShortAmbiguous} onChange={e => onPatch({ excludeShortAmbiguous: e.target.checked })} />
-        <span>排除短伪/模糊事件</span>
+        <span>{t('somaticFilter.excludeShortAmbiguous')}</span>
       </label>
       <label className="inline-flex cursor-pointer items-center gap-1.5 pl-1">
         <input type="checkbox" checked={rules.exemptMarked} onChange={e => onPatch({ exemptMarked: e.target.checked })} />

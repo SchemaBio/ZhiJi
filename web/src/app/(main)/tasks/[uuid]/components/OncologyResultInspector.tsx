@@ -180,7 +180,7 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
       <div className="space-y-4">
         {section === 'history' && <ResultChangeHistory taskId={taskId} table={tab} rowId={row.id} active revision={historyRevision} />}
         {isIgh && section === 'overview' && <section className="rounded-lg border border-purple-300 bg-purple-50/70 p-3 text-xs dark:border-purple-800 dark:bg-purple-950/40">
-          <p className="font-semibold text-purple-800 dark:text-purple-200">IGH 增强子劫持重排 ({render(value('ighRegion'))})</p>
+          <p className="font-semibold text-purple-800 dark:text-purple-200">{label('ighRearrangement')} ({render(value('ighRegion'))})</p>
           {value('ighMechanism') && <p className="mt-0.5 text-fg-muted">{render(value('ighMechanism'))}</p>}
         </section>}
         {reciprocalId && onJumpReciprocal && section === 'overview' && <div className="flex items-center justify-between rounded-lg border border-border-default bg-canvas-subtle px-3 py-2 text-xs">

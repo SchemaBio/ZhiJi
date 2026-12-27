@@ -175,17 +175,20 @@ function AppShellContent({ children }: AppShellProps) {
     return (
       <div className={`h-dvh overflow-hidden flex flex-col yj-modern yj-workspace`}>
         {/* Mobile Header */}
-        <header className="h-14 shrink-0 flex items-center justify-between px-3 sm:px-4 border-b border-[var(--yj-border-subtle)] bg-[var(--yj-panel-bg)]">
-          <div className="flex shrink-0 items-center gap-2">
-            <Image src="/logo.svg" alt={t("common.appName")} width={30} height={30} />
-            <span className="whitespace-nowrap font-semibold text-fg-default max-[420px]:hidden">{t("common.appName")}</span>
+        <header className="h-14 shrink-0 flex items-center justify-between gap-2 px-3 sm:px-4 border-b border-[var(--yj-border-subtle)] bg-[var(--yj-panel-bg)]">
+          <div className="flex min-w-0 items-center gap-2">
+            <Image className="shrink-0" src="/logo.svg" alt={t("common.appName")} width={30} height={30} />
+            <span className="hidden whitespace-nowrap font-semibold text-fg-default sm:inline">{t("common.appName")}</span>
+            <ResearchUseBadge />
           </div>
-          <div className="flex items-center gap-0">
-            <ResearchUseBadge /><UploadProgressMenu />{!narrowHeader && <BillingDisplay compact />}
+          <div className="yj-mobile-actions flex shrink-0 items-center gap-2 max-[359px]:gap-1">
+            {!narrowHeader && <BillingDisplay compact />}
+            <UploadProgressMenu />
             <AnnouncementButton /><SupportDialog />
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 rounded-md hover:bg-canvas-inset"
+              className="p-2 rounded-md text-fg-muted hover:bg-canvas-inset"
+              aria-expanded={mobileMenuOpen}
               aria-label={mobileMenuOpen ? t("common.closeMenu82baef") : t("common.openMenu065c3a")}
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -196,7 +199,7 @@ function AppShellContent({ children }: AppShellProps) {
         {mobileMenuOpen && (
           <MobileNav
             currentSection={currentSection}
-            tools={narrowHeader && <BillingDisplay compact />}
+            tools={narrowHeader && <BillingDisplay compact onNavigate={() => setMobileMenuOpen(false)} />}
             onClose={() => setMobileMenuOpen(false)}
           />
         )}

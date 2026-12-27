@@ -9,6 +9,19 @@ const reply=(data:unknown)=>new Response(JSON.stringify({data}),{status:200});
 beforeEach(()=>{window.__ZHIJI_CONFIG__={API_URL:'/api',BACKEND:'octopus'};});
 afterEach(()=>{vi.unstubAllGlobals();delete window.__ZHIJI_CONFIG__;});
 
+it('keeps omitted filenames readable and localizes package failures',async()=>{
+ const fetch=vi.fn().mockResolvedValueOnce(reply({...catalog,missing:['normal-bam-index-data.bai','snv-indel.parquet']}))
+   .mockResolvedValueOnce(new Response(JSON.stringify({error:'cannot prepare result package'}),{status:500}));
+ vi.stubGlobal('fetch',fetch);
+ render(<RawResultDownloads taskId="task"/>);
+ fireEvent.click(await screen.findByText('查看未包含的输出（2 项）'));
+ expect(screen.getByText('normal-bam-index-data.bai')).toBeVisible();
+ expect(screen.getByText('snv-indel.parquet')).toBeVisible();
+ expect(screen.queryByText('0 MB')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'准备结果 ZIP'}));
+ expect(await screen.findByRole('alert')).toHaveTextContent('结果打包失败');
+});
+
 it('lists authenticated self-hosted downloads without requesting quotes or active paid grants',async()=>{
  const fetch=vi.fn().mockImplementation(async(url:string)=>{
   if(url==='/api/v1/tasks/task/downloads')return reply(catalog);

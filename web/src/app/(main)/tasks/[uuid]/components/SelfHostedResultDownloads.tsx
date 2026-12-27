@@ -4,6 +4,7 @@ import * as React from 'react';
 import {api,apiResourceURL} from '@/lib/api';
 import {useText} from '@/i18n/useText';
 import {errorText} from '@/i18n/errors';
+import {OmittedOutputs} from './OmittedOutputs';
 import {ActionButton} from '@/components/shared/ActionButton';
 
 interface File {id:string;filename:string;size_bytes:number}
@@ -48,8 +49,12 @@ export function SelfHostedResultDownloads({taskId}:{taskId:string}) {
   finally{if(current===generation.current)setBusy(false);}
  };
  const link=(file:File)=>apiResourceURL(`${base}/files/${encodeURIComponent(file.id)}`,{attempt:catalog!.attempt_id,...(catalog!.version?{version:catalog!.version}:{})});
- const size=(bytes:number)=>bytes>=1e9?`${(bytes/1e9).toLocaleString(t.locale,{maximumFractionDigits:2})} GB`:`${(bytes/1e6).toLocaleString(t.locale,{maximumFractionDigits:2})} MB`;
- const fileLink=(file:File,label:string)=><a href={link(file)} download={file.filename} className="inline-flex shrink-0 items-center rounded-md bg-accent-emphasis px-3 py-2 text-sm text-fg-on-emphasis">{label}</a>;
+ const size=(bytes:number)=>{
+  const [scale,unit]:[number,string]=bytes>=1e9?[1e9,'GB']:bytes>=1e6?[1e6,'MB']:bytes>=1e3?[1e3,'kB']:[1,'B'];
+  return (bytes/scale).toLocaleString(t.locale,{maximumFractionDigits:2})+' '+unit;
+ };
+ const files=catalog?.files??catalog?.bams??[];
+ const fileLink=(file:File,label:string)=><a href={link(file)} download={file.filename} title={file.filename} className="inline-flex shrink-0 items-center rounded-md bg-accent-emphasis px-3 py-2 text-sm text-fg-on-emphasis">{label}</a>;
  return <section className="space-y-4" aria-label={t('tasks.archivedFileDownloadse08d1b')}>
   <div><h3 className="text-base font-semibold">{t('tasks.downloadArchivedFiles21d22a')}</h3><p className="mt-1 text-xs text-fg-muted">{t('selfHostedDownloads.description')}</p></div>
   {error&&<div role="alert" className="rounded-lg border border-danger-muted bg-danger-subtle p-3 text-sm text-danger-fg">{error}<ActionButton permission={null} action="retry" variant="ghost" onClick={()=>setReload(value=>value+1)}>{t('pipeline.retrye2d53a')}</ActionButton></div>}
@@ -57,12 +62,26 @@ export function SelfHostedResultDownloads({taskId}:{taskId:string}) {
   {catalog&&<>
     {catalog.bam_expires_at&&<p className="text-xs text-fg-muted">{t('reportCenter.bam')} · {new Date(catalog.bam_expires_at).toLocaleString(t.locale)}</p>}
    <article className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border-default bg-canvas-default p-5">
-    <div><h4 className="font-semibold">{t('selfHostedDownloads.resultZIP')}</h4><p className="mt-1 text-xs text-fg-muted">{catalog.zip?`${catalog.zip.filename} · ${size(catalog.zip.size_bytes)}`:t('selfHostedDownloads.zipDescription')}</p></div>
+    <div className="min-w-0 [overflow-wrap:anywhere]"><h4 className="font-semibold">{t('selfHostedDownloads.resultZIP')}</h4><p className="mt-1 text-xs text-fg-muted">{catalog.zip?`${catalog.zip.filename} · ${size(catalog.zip.size_bytes)}`:t('selfHostedDownloads.zipDescription')}</p></div>
     {catalog.zip_status==='ready'&&catalog.zip?fileLink(catalog.zip,t('selfHostedDownloads.downloadZIP')):<ActionButton permission={null} action="download" variant="primary" disabled={busy||catalog.zip_status==='building'} onClick={()=>void prepare()}>{busy||catalog.zip_status==='building'?t('tasks.preparingZipeca113'):t('selfHostedDownloads.prepareZIP')}</ActionButton>}
-    {catalog.zip_error&&<p role="alert" className="w-full text-sm text-danger-fg">{catalog.zip_error}</p>}
+    {catalog.zip_error&&<p role="alert" className="w-full text-sm text-danger-fg">{errorText(catalog.zip_error,t)}</p>}
    </article>
-   <article className="rounded-xl border border-border-default bg-canvas-default p-5"><h4 className="mb-3 font-semibold">{t('selfHostedDownloads.individualFiles')}</h4><div className="space-y-3">{(catalog.files??catalog.bams).map(file=><div key={file.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3"><div className="min-w-0"><p className="break-all text-sm">{file.filename}</p><p className="mt-1 text-xs text-fg-muted">{size(file.size_bytes)}</p></div>{fileLink(file,t('data.download2b9d01'))}</div>)}</div></article>
-   {!!catalog.missing.length&&<details className="rounded-lg bg-canvas-subtle p-3 text-xs text-fg-muted"><summary>{t('tasks.viewOmittedOutputs8b837d')}{catalog.missing.length}</summary><ul className="mt-2 space-y-1">{catalog.missing.map((message,index)=><li key={index}>{message}</li>)}</ul></details>}
+   <article className="rounded-xl border border-border-default bg-canvas-default p-5">
+    <h4 className="mb-3 font-semibold">{t('selfHostedDownloads.individualFiles')}</h4>
+    <div className="space-y-3">
+     {!files.length && <p className="text-sm text-fg-muted">{t('downloadDisplay.noFiles')}</p>}
+     {files.map(file => (
+      <div key={file.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3">
+       <div className="min-w-0">
+        <p className="break-all text-sm">{file.filename}</p>
+        <p className="mt-1 text-xs tabular-nums text-fg-muted">{size(file.size_bytes)}</p>
+       </div>
+       {fileLink(file,t('data.download2b9d01'))}
+      </div>
+     ))}
+    </div>
+   </article>
+   <OmittedOutputs missing={catalog.missing} />
   </>}
  </section>;
 }

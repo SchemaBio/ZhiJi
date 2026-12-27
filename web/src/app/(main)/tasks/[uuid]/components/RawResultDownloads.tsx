@@ -13,6 +13,7 @@ import { AppModal } from '@/components/shared';
 import { Download, FileArchive, HardDrive, Coins, Clock3, AlertTriangle } from 'lucide-react';
 import { getRuntimeBackendFlavor } from '@/lib/runtime-config';
 import { api } from '@/lib/api';
+import { OmittedOutputs } from './OmittedOutputs';
 import { SelfHostedResultDownloads } from './SelfHostedResultDownloads';
 import { DownloadProtectionStatus, type ProtectedDownloadGrant } from './DownloadProtectionStatus';
 
@@ -21,7 +22,6 @@ interface Catalog { download_protection_enabled?: boolean; bam_expires_at?: stri
 interface Quote extends ProtectedDownloadGrant { protection_planned?: boolean; id: string; kind: string; filename: string; file_id?: string; size_bytes: number; credits: number; charged_at?: string; expires_at?: string }
 interface Issued { kind?: string; id: string; url: string; filename: string; credits_charged: number; expires_at: string; grant_expires_at: string; refresh_after: string; remaining_issues: number; traffic_limit_bps: number; ip_bound: boolean }
 const gb = (size: number, t: TextTranslator = chineseText) => `${(size / 1_000_000_000).toLocaleString(t.locale, { maximumFractionDigits: 3 })} GB`;
-const labels: Record<string, string> = { mt_vcf: '线粒体 VCF', snp_indel: 'SNV/InDel 注释结果', mt: '线粒体注释结果', cnv_region: 'CNV 区域', cnv_gene: 'CNV 外显子', mei: 'MEI', upd: 'UPD', roh: 'ROH', qc_result: 'QC 报告', str: 'STR' };
 
 export function RawResultDownloads({ taskId, template }: { taskId: string; template?: string }) {
   return getRuntimeBackendFlavor() === 'cuttlefish' ? <ChargedResultDownloads taskId={taskId} template={template}/> : <SelfHostedResultDownloads taskId={taskId}/>;
@@ -132,9 +132,9 @@ function ChargedResultDownloads({ taskId, template }: { taskId: string; template
           <div className="flex items-center gap-3"><div className="rounded-lg bg-accent-subtle p-2.5 text-accent-fg"><FileArchive className="h-5 w-5"/></div><div><h4 className="font-semibold">{isVCF?t('vcfDownloads.title'):t("tasks.rawResultsZip7e2a74")}</h4><p className="mt-0.5 text-xs text-fg-muted">{isVCF?t('vcfDownloads.subtitle'):t("tasks.vcfAndOriginalAnalysisReports6bb2b7")}</p></div></div>
           <div className="shrink-0 text-right"><p className="text-xl font-semibold text-accent-fg">1 <span className="text-xs font-normal">{t("pipeline.creditsb3e265")}</span></p><p className="text-[11px] text-fg-muted">{t("tasks.perNewRequestf7fbd7")}</p></div>
         </div>
-        <div className="flex-1 text-sm leading-6 text-fg-muted">{isVCF?<ul className="list-disc space-y-1 pl-5">{['normalized','annotated','report','statistics','sex','summary'].map(key=><li key={key}>{t(`vcfDownloads.${key}`)}</li>)}</ul>:<p>{t("tasks.snpIndelVcfMitochondrialVcfAndIndexes18dd5a")}</p>}<p className="mt-2 text-xs">{t("tasks.onlyArchivedFilesFromThisExecutionExcludesb58697")}</p></div>
-        {!!catalog?.missing.length && <details className="mt-3 rounded-md bg-canvas-subtle p-2.5 text-xs text-fg-muted"><summary className="cursor-pointer font-medium">{t("tasks.viewOmittedOutputs8b837d")}{catalog.missing.length} {t("tasks.items00cb6d")}</summary><ul className="mt-2 space-y-1 leading-5">{catalog.missing.map(item=><li key={item}>{item.replace(/^[a-z_]+/,key=>labels[key]||key)}</li>)}</ul></details>}
-        {catalog?.zip_error&&<p role="alert" className="mt-3 text-xs text-danger-fg">{catalog.zip_error}</p>}
+        <div className="flex-1 text-sm leading-6 text-fg-muted">{isVCF?<ul className="list-disc space-y-1 pl-5">{['normalized','annotated','report','statistics','sex','summary'].map(key=><li key={key}>{t(`vcfDownloads.${key}`)}</li>)}</ul>:<p>{t("tasks.somaticZipContents")}</p>}<p className="mt-2 text-xs">{t("tasks.onlyArchivedFilesFromThisExecutionExcludesb58697")}</p></div>
+        <OmittedOutputs missing={catalog?.missing} />
+        {catalog?.zip_error&&<p role="alert" className="mt-3 text-xs text-danger-fg">{errorText(catalog.zip_error, t)}</p>}
         <div className="mt-5 border-t border-border-subtle pt-4">
           <Button action="download" variant="primary" className="w-full shrink-0 whitespace-nowrap"  disabled={busy||!catalog||preparing} onClick={()=>void request('zip')}>
             {!catalog?t("tasks.readingDownloadInformationb590b7"):preparing?t("tasks.preparingZipeca113"):zipReady?t("tasks.downloadOriginalZipCredit11f74e"):t("tasks.prepareOriginalZipFreea89213")}

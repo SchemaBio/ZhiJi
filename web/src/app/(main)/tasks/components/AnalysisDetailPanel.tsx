@@ -5,7 +5,8 @@ import { useResearchExpiry } from '@/lib/research-retention';
 import { clearTaskBrowserResults } from '@/lib/parquet-browser';
 import { clearTaskRowSnapshots } from '../[uuid]/result-api';
 import { useText } from '@/i18n/useText';
-import { chineseText, translateUI, type TextTranslator } from '@/i18n/text';
+import { formatDateTime } from '@/lib/date-time';
+import { translateUI } from '@/i18n/text';
 
 import { HoverHint } from '@/components/shared/HoverHint';
 
@@ -45,8 +46,9 @@ const statusConfig: Record<AnalysisStatus, { label: string; variant: 'neutral' |
 };
 
 const executionPhaseConfig: Record<string, { label: string; variant: 'neutral' | 'success' | 'warning' | 'danger' | 'info' }> = {
+  idle: { label: 'tasks.awaitingDispatch', variant: 'neutral' },
   waiting_quota: { label: '等待组织名额', variant: 'warning' },
-  waiting_capacity: { label: '等待竞价节点', variant: 'warning' },
+  waiting_capacity: { label: 'tasks.awaitingSpotInstance7e4fbc', variant: 'warning' },
   dispatching: { label: '申请确认中', variant: 'info' },
   bootstrapping: { label: '初始化中', variant: 'info' },
 	diagnostic_hold: { label: '诊断日志保留中', variant: 'warning' },
@@ -83,12 +85,6 @@ const executionReasonLabels: Record<string, string> = {
 	INPUT_DOWNLOAD_FAILED: '输入文件下载失败',
 	AGENT_START_FAILED: 'Sepiida Agent 启动失败',
 };
-
-function formatExecutionTime(value?: string, t: TextTranslator = chineseText): string {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(t.locale, { hour12: false });
-}
 
 export function AnalysisDetailPanel({ taskId }: AnalysisDetailPanelProps) {
   const t = useText();
@@ -257,15 +253,15 @@ export function AnalysisDetailPanel({ taskId }: AnalysisDetailPanelProps) {
                 <Server className="h-3.5 w-3.5 text-fg-muted" />
                 {t("tasks.executionStageb836fa")}<Tag variant={executionInfo.variant} className="text-xs">{translateUI(executionInfo.label, t)}</Tag>
               </span>
-              {task.attemptId && <HoverHint content={task.attemptId}><span className="font-mono text-fg-muted" > {t("interface.attempt323ccf")} {task.attemptId.slice(0, 8)}…</span></HoverHint>}
+              {task.attemptId && <span className="text-fg-muted">{t("interface.attempt323ccf")} <span className="select-all break-all font-mono">{task.attemptId}</span></span>}
               {task.phaseUpdatedAt && (
                 <span className="inline-flex items-center gap-1 text-fg-muted">
-                  <Clock3 className="h-3.5 w-3.5" />{t("tasks.updatedAt052ec7")}{formatExecutionTime(task.phaseUpdatedAt, t)}
+                  <Clock3 className="h-3.5 w-3.5" />{t("tasks.updatedAt052ec7")}{formatDateTime(task.phaseUpdatedAt)}
                 </span>
               )}
-              {task.dispatchNextRetryAt && <span className="text-fg-muted">{t("tasks.nextRetry23d0ee")}{formatExecutionTime(task.dispatchNextRetryAt, t)}</span>}
-              {task.bootstrapLastHeartbeatAt && <span className="text-fg-muted">{t("tasks.lastHeartbeat3b4213")}{formatExecutionTime(task.bootstrapLastHeartbeatAt, t)}</span>}
-              {task.diagnosticHoldUntil && <span className="text-warning-fg">{t("tasks.logsRetainedUntil4692f6")}{formatExecutionTime(task.diagnosticHoldUntil, t)}</span>}
+              {task.dispatchNextRetryAt && <span className="text-fg-muted">{t("tasks.nextRetry23d0ee")}{formatDateTime(task.dispatchNextRetryAt)}</span>}
+              {task.bootstrapLastHeartbeatAt && <span className="text-fg-muted">{t("tasks.lastHeartbeat3b4213")}{formatDateTime(task.bootstrapLastHeartbeatAt)}</span>}
+              {task.diagnosticHoldUntil && <span className="text-warning-fg">{t("tasks.logsRetainedUntil4692f6")}{formatDateTime(task.diagnosticHoldUntil)}</span>}
             </div>
             {task.executionReasonCode && (
               <p className="mt-1 text-danger-fg">{translateUI(executionReasonLabels[task.executionReasonCode] ?? task.executionReasonCode, t)}</p>

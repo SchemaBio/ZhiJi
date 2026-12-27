@@ -1,4 +1,24 @@
 /* Shared workspace surfaces. Colors follow the application's theme tokens. */
+.yj-mobile-actions > button,
+.yj-mobile-actions > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  min-width: 40px;
+}
+
+.yj-runtime { container-type: inline-size; }
+.yj-runtime-output { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.yj-runtime-output .yj-runtime-scroll { max-height: 50dvh; }
+@container (width < 800px) {
+  .yj-runtime-output pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+}
+@container (min-width: 800px) {
+  .yj-runtime-output[data-steps="true"] { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .yj-runtime-output > section { height: clamp(22rem, 50dvh, 40rem); }
+  .yj-runtime-output .yj-runtime-scroll { max-height: none; flex: 1; }
+}
 .yj-announcement-trigger { position:relative; display:grid; place-items:center; padding:8px; border-radius:7px; color:var(--yj-text-muted); }
 .yj-announcement-trigger:hover { color:var(--yj-text-strong); background:var(--yj-panel-subtle); }
 .yj-announcement-trigger[data-state='open'] { color:var(--yj-text-strong); background:var(--yj-panel-subtle); }

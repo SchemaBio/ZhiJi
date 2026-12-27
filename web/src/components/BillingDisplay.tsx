@@ -9,7 +9,7 @@ import { Coins } from 'lucide-react';
 import { BILLING_UPDATED_EVENT, getBillingBalance } from '@/lib/billing';
 import { getRuntimeBackendFlavor } from '@/lib/runtime-config';
 
-export function BillingDisplay({ compact = false }: { compact?: boolean }) {
+export function BillingDisplay({ compact = false, onNavigate }: { compact?: boolean; onNavigate?: () => void }) {
   const t = useText();
   const [balance, setBalance] = React.useState<number | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -50,6 +50,7 @@ export function BillingDisplay({ compact = false }: { compact?: boolean }) {
   return (
     <Link
       href="/billing"
+      onClick={onNavigate}
       className={`flex h-8 items-center justify-center gap-1.5 rounded-md border border-[var(--yj-border-subtle)] hover:bg-[var(--yj-panel-muted)] transition-colors ${compact ? 'min-w-[72px] max-w-[96px] px-2 text-xs' : 'min-w-[112px] px-2.5 text-sm'}`}
       aria-label={t("billing.billingCenterCurrentBalanceCredits6e9910", {p0: String(balance ?? '--')})}
     >

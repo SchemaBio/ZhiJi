@@ -28,7 +28,7 @@ require('./generate-evidence.cjs');
       if ((source === '../result-api' || source === './result-api') && importer?.includes('/tasks/')) return path.join(preview, 'results.ts');
       if (source === '@/lib/parquet-browser') return path.join(preview, 'parquet.ts');
     }}],
-    server: { host: '127.0.0.1', port: 4173, strictPort: true, fs: { allow: [root] } },
+    server: { host: '127.0.0.1', port: Number(process.env.PREVIEW_PORT || 4173), strictPort: true, fs: { allow: [root] } },
   });
   await server.listen(); server.printUrls();
 })();

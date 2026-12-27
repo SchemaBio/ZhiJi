@@ -14,6 +14,18 @@ const issued = (filename: string, expired = false) => ({ id: 'paid-grant', filen
 
 beforeEach(() => { vi.clearAllMocks(); });
 
+it('describes somatic outputs and preserves filenames when reporting missing archives', async () => {
+  vi.mocked(api.get).mockImplementation(async path => path.endsWith('/active') ? [] : {
+    attempt_id: 'attempt', zip_status: 'idle', bams: [], missing: ['mt.vcf.gz'], zip_error: 'custom archive error',
+  });
+  render(<RawResultDownloads taskId="task" />);
+  fireEvent.click(await screen.findByText('查看未包含的输出（1 项）'));
+  expect(screen.getByText('mt.vcf.gz')).toBeVisible();
+  expect(screen.getByText(/体细胞分析结果/)).toBeVisible();
+  expect(screen.queryByText(/线粒体/)).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('custom archive error');
+});
+
 for (const kind of ['bam', 'zip']) {
   it(`recovers a paid ${kind} grant as a direct COS link without proxying file data`, async () => {
     vi.mocked(api.get).mockImplementation(async path => path.endsWith('/active') ? [quote(kind)] : { attempt_id: 'attempt', zip_status: 'ready', zip: { id: 'zip', filename: 'sample.zip', credits: 1, size_bytes: 100 }, bams: [], missing: [] });

@@ -43,10 +43,20 @@ export const tasksApi = {
       progress: task.progress, created_at: task.createdAt, execution_phase: task.executionPhase,
       attempt_id: task.attemptId, result_import_status: task.resultImportStatus,
       result_imported_at: task.completedAt,
+      tasks: task.status === 'running' ? ['Input', 'QC', 'Analysis'].map((name, index) => ({
+        id: String(index), workflow_id: id, name, job_name: task.internalId + '-' + name,
+        status: index < 2 ? 'completed' : 'running',
+        start_time: new Date(Date.parse(task.createdAt) + index * 60000).toISOString(),
+      })) : undefined,
     };
   },
   async getLogs(id: string) {
     const task = findTask(id);
+    if (task.status === 'running') {
+      return Array.from({ length: 40 }, (_, i) =>
+        `${new Date(Date.parse(task.createdAt) + i * 5000).toISOString()}  ${task.internalId} · Preview log ${i + 1}`
+      ).join('\n');
+    }
     return `${task.createdAt} ${task.internalId} · 合成运行日志 · ${task.status}`;
   },
   async getStats() {

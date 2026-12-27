@@ -37,9 +37,9 @@ export function MobileNav({ currentSection, onClose, tools }: MobileNavProps) {
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-[var(--yj-panel-bg)]">
+    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--yj-panel-bg)]">
       {/* Header */}
-      <div className="flex items-center gap-3 h-12 px-4 border-b border-border">
+      <div className="yj-mobile-actions flex shrink-0 items-center gap-3 h-12 px-4 border-b border-border">
         <span className="mr-auto font-semibold text-fg-default">{t("common.navigationc7ed24")}</span>
         {tools}
         <button
@@ -52,7 +52,7 @@ export function MobileNav({ currentSection, onClose, tools }: MobileNavProps) {
       </div>
 
       {/* Navigation content */}
-      <div className="overflow-y-auto h-[calc(100vh-48px)]">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {/* Main navigation */}
         <nav className="p-4 border-b border-border">
           <p className="text-xs text-fg-muted mb-2 uppercase tracking-wider">{t("common.mainNavigationfb1c7d")}</p>
@@ -89,7 +89,7 @@ export function MobileNav({ currentSection, onClose, tools }: MobileNavProps) {
         {/* Section navigation */}
         <nav className="p-4">
           <p className="text-xs text-fg-muted mb-2 uppercase tracking-wider">
-            {visibleMainNavItems.find((item) => item.href.includes(section))?.label || t("common.sectionNavigation3bc255")}
+            {t(visibleMainNavItems.find((item) => item.href.includes(section))?.label || "common.sectionNavigation3bc255")}
           </p>
           <ul className="space-y-1">
             {sidebarItems.map((item) => {
