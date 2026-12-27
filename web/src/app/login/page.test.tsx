@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
   backend: 'cuttlefish',
   login: vi.fn(),
+  resendActivation: vi.fn(),
   push: vi.fn(),
   post: vi.fn(),
   hash: vi.fn(),
@@ -13,7 +14,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: state.push, replace: state.push }) }));
 vi.mock('@/components/providers/AuthProvider', () => ({
-  useAuth: () => ({ login: state.login, isLoading: false, isAuthenticated: false }),
+  useAuth: () => ({ login: state.login, resendActivation: state.resendActivation, isLoading: false, isAuthenticated: false }),
 }));
 vi.mock('@/components/shared/LanguageSwitcher', () => ({ LanguageSwitcher: () => null }));
 vi.mock('@/components/DnaHelix', () => ({ DnaHelix: () => null }));
@@ -342,4 +343,53 @@ it('displays submitted notice in-place after successful SaaS registration and re
 
   expect(screen.getByRole('heading', { name: '登录' })).toBeInTheDocument();
   expect(screen.getByLabelText('邮箱')).toHaveValue('submitted@example.org');
+});
+
+it('prefills email and activation code from email link, scrubs code from URL, and submits in one step', async () => {
+  state.login.mockResolvedValueOnce(undefined);
+  window.history.replaceState({}, '', '/login?email=ada%40lab.edu&code=K8M4-P9X2&next=%2Fsamples');
+  render(<LoginPage />);
+
+  expect(screen.getByLabelText('邮箱')).toHaveValue('ada@lab.edu');
+  expect(screen.getByRole('status')).toHaveTextContent('已从邮件链接填入激活码');
+  expect(window.location.search).not.toContain('code=');
+  expect(window.location.search).toContain('next=%2Fsamples');
+
+  fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'Secret-Pass-99' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /我已阅读并了解/ }));
+  fireEvent.click(screen.getByRole('button', { name: '登录' }));
+
+  await waitFor(() => expect(state.login).toHaveBeenCalledWith('ada@lab.edu', 'Secret-Pass-99', false, 'K8M4-P9X2'));
+  await waitFor(() => expect(state.push).toHaveBeenCalledWith('/samples'));
+});
+
+it('prompts for activation code on first sign-in, shows remaining attempts, and allows resending code', async () => {
+  state.login
+    .mockRejectedValueOnce(new ApiError(403, 'Forbidden', { error: 'email activation required', code: 'email_activation_required', activation_expired: false }))
+    .mockRejectedValueOnce(new ApiError(403, 'Forbidden', { error: 'invalid activation code', code: 'email_activation_invalid', attempts_remaining: 4 }))
+    .mockResolvedValueOnce(undefined);
+  state.resendActivation.mockResolvedValueOnce(undefined);
+
+  render(<LoginPage />);
+  fireEvent.change(screen.getByLabelText('邮箱'), { target: { value: 'new@lab.edu' } });
+  fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'Secret-Pass-99' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /我已阅读并了解/ }));
+  fireEvent.click(screen.getByRole('button', { name: '登录' }));
+
+  expect(await screen.findByRole('heading', { name: '首次登录邮箱验证' })).toBeInTheDocument();
+  const codeInput = screen.getByLabelText('邮箱激活码');
+  fireEvent.change(codeInput, { target: { value: 'WRONG-CODE' } });
+  fireEvent.click(screen.getByRole('button', { name: '验证并登录' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('激活码不正确，还可重试 4 次。');
+
+  fireEvent.click(screen.getByRole('button', { name: '重新发送激活码' }));
+  await waitFor(() => expect(state.resendActivation).toHaveBeenCalledWith('new@lab.edu', 'Secret-Pass-99'));
+  expect(await screen.findByRole('status')).toHaveTextContent('新的激活码已发送至您的邮箱');
+
+  fireEvent.change(codeInput, { target: { value: 'M7N8-Q2R3' } });
+  fireEvent.click(screen.getByRole('button', { name: '验证并登录' }));
+
+  await waitFor(() => expect(state.login).toHaveBeenLastCalledWith('new@lab.edu', 'Secret-Pass-99', false, 'M7N8-Q2R3'));
+  await waitFor(() => expect(state.push).toHaveBeenCalledWith('/dashboard'));
 });

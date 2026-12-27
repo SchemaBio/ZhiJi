@@ -95,6 +95,7 @@ func taskDTO(t *coremodel.Task) gin.H {
 		"finished_at":               t.FinishedAt,
 		"created_at":                t.CreatedAt,
 		"updated_at":                t.UpdatedAt,
+		"expires_at":                t.ExpiresAt,
 	}
 }
 
@@ -104,7 +105,7 @@ func (h *TaskHandler) List(c *gin.Context) {
 		return
 	}
 	page, pageSize, offset := parsePagination(c)
-	q := applyOrgScope(db.Model(&coremodel.Task{}), c, h.deps)
+	q := applyOrgScope(db.Model(&coremodel.Task{}), c, h.deps).Where("expires_at IS NULL OR expires_at > ?", time.Now())
 	if sample := firstNonEmpty(c.Query("sampleId"), c.Query("sample_id")); sample != "" {
 		q = q.Where("sample_id = ?", sample)
 	}
@@ -139,7 +140,7 @@ func (h *TaskHandler) Get(c *gin.Context) {
 	}
 	id := strings.TrimSpace(c.Param("id"))
 	var task coremodel.Task
-	if err := applyOrgScope(db, c, h.deps).Where("id = ? OR uuid = ?", id, id).First(&task).Error; err != nil {
+	if err := applyOrgScope(db, c, h.deps).Where("expires_at IS NULL OR expires_at > ?", time.Now()).Where("id = ? OR uuid = ?", id, id).First(&task).Error; err != nil {
 		response.ErrorNotFound(c, "task not found")
 		return
 	}
@@ -226,7 +227,7 @@ func (h *TaskHandler) Update(c *gin.Context) {
 	}
 	id := strings.TrimSpace(c.Param("id"))
 	var task coremodel.Task
-	if err := applyOrgScope(db, c, h.deps).Where("id = ? OR uuid = ?", id, id).First(&task).Error; err != nil {
+	if err := applyOrgScope(db, c, h.deps).Where("expires_at IS NULL OR expires_at > ?", time.Now()).Where("id = ? OR uuid = ?", id, id).First(&task).Error; err != nil {
 		response.ErrorNotFound(c, "task not found")
 		return
 	}
@@ -349,7 +350,7 @@ func (h *TaskHandler) SetInterpretationCompleted(c *gin.Context) {
 	id := c.Param("id")
 	var task coremodel.Task
 	err := db.Transaction(func(tx *gorm.DB) error {
-		if err := applyOrgScope(tx, c, h.deps).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? OR uuid = ?", id, id).First(&task).Error; err != nil {
+		if err := applyOrgScope(tx, c, h.deps).Where("expires_at IS NULL OR expires_at > ?", time.Now()).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? OR uuid = ?", id, id).First(&task).Error; err != nil {
 			return err
 		}
 		if err := changeCompletion(&task, req.AttemptID, *req.Completed, actor, time.Now().UTC()); err != nil {

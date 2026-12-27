@@ -149,7 +149,7 @@ func (h *TaskHandler) Stats(c *gin.Context) {
 		Status                   coremodel.TaskStatus
 		Count, Failures, Imports int64
 	}
-	err := applyOrgScope(db.Model(&coremodel.Task{}), c, h.deps).Select(`status, count(*) AS count,
+	err := applyOrgScope(db.Model(&coremodel.Task{}), c, h.deps).Where("expires_at IS NULL OR expires_at > ?", now).Select(`status, count(*) AS count,
     count(*) FILTER (WHERE status = 'failed' AND COALESCE(finished_at,updated_at) >= ?) AS failures,
     count(*) FILTER (WHERE result_import_status = 'failed' AND COALESCE(result_import_started_at,updated_at) >= ?) AS imports`, day, now.Add(-7*24*time.Hour)).Group("status").Scan(&rows).Error
 	if err != nil {
@@ -166,18 +166,35 @@ func (h *TaskHandler) Stats(c *gin.Context) {
 	}
 	if strings.HasSuffix(c.FullPath(), "/dashboard/stats") {
 		var samples int64
-		if err := applyOrgScope(db.Model(&model.Sample{}), c, h.deps).Count(&samples).Error; err != nil {
+		if err := applyOrgScope(db.Model(&model.Sample{}), c, h.deps).Where("expires_at IS NULL OR expires_at > ?", now).Count(&samples).Error; err != nil {
 			response.ErrorInternal(c, "sample statistics unavailable")
 			return
 		}
-		response.Success(c, gin.H{
+		var files struct{ Count, Bytes, Expiring int64 }
+		if err := applyOrgScope(db.Model(&coremodel.DataAsset{}), c, h.deps).Where("status = ? AND (expires_at IS NULL OR expires_at > ?)", coremodel.FileStatusCompleted, now).
+			Select("count(*) AS count, coalesce(sum(file_size),0) AS bytes, count(*) FILTER (WHERE expires_at <= ?) AS expiring", now.AddDate(0, 0, 7)).Scan(&files).Error; err != nil {
+			response.ErrorInternal(c, "file statistics unavailable")
+			return
+		}
+		stats := gin.H{
+			"fileCount": files.Count, "fileBytes": files.Bytes, "expiringFiles": files.Expiring,
 			"totalSamples":     samples,
 			"pendingTasks":     dist[coremodel.TaskStatusQueued] + dist[coremodel.TaskStatusWaitingData],
 			"waitingDataTasks": dist[coremodel.TaskStatusWaitingData],
 			"completedTasks":   dist[coremodel.TaskStatusPendingInterpretation] + dist[coremodel.TaskStatusCompleted],
 			"runningTasks":     dist[coremodel.TaskStatusRunning],
 			"failedTasks":      dist[coremodel.TaskStatusFailed],
-		})
+		}
+		if !h.deps.Config.IsSaaS() {
+			var pending int64
+			live := db.Model(&coremodel.Task{}).Select("uuid").Where("(expires_at IS NULL OR expires_at > ?) AND COALESCE(NULLIF(execution_attempt_id,''),uuid) = reports.attempt", now)
+			if err := db.Model(&model.Report{}).Where("status = ? AND task_uuid IN (?)", "PENDING_REVIEW", live).Count(&pending).Error; err != nil {
+				response.ErrorInternal(c, "report statistics unavailable")
+				return
+			}
+			stats["pendingReports"] = pending
+		}
+		response.Success(c, stats)
 		return
 	}
 	response.Success(c, gin.H{

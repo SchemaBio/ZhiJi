@@ -20,6 +20,7 @@ import (
 	octconfig "github.com/SchemaBio/Octopus/pkg/config"
 	"github.com/SchemaBio/Octopus/pkg/response"
 	"github.com/SchemaBio/ZhiJi/server/internal/model"
+	"github.com/SchemaBio/ZhiJi/server/internal/service"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -43,6 +44,7 @@ func (h *ResultHandler) RegisterIGV(results *gin.RouterGroup) {
 			response.ErrorInternal(c, "cannot load IGV session")
 			return nil
 		}
+		filterBAM(payload, service.BAMDeadline(task, h.deps.Config.Storage.BAMRetentionDays), time.Now())
 		return payload
 	})
 }

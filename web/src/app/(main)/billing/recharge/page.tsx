@@ -66,7 +66,7 @@ export default function RechargePage() {
     };
   }, []);
 
-  const minuteRate = config ? config.credits_per_minute * config.credit_rate_multiplier : null;
+  const minuteRate = config ? config.credits_per_minute * config.credit_rate_multiplier * (config.workflow_multiplier ?? 1) : null;
   const estimatedMinutes = minuteRate !== null && Number.isFinite(minuteRate) && minuteRate > 0
     ? (amount === null ? null : Math.floor(amount / minuteRate))
     : null;

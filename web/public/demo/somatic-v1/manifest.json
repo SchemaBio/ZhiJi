@@ -1,0 +1,65 @@
+{
+  "version": "somatic-v1",
+  "source": {
+    "template": "tumor_paired",
+    "revision": "1",
+    "reference": "GRCh38",
+    "pipeline": "PairCancer"
+  },
+  "sample": {
+    "name": "DEMO-T01",
+    "normal": "DEMO-N01"
+  },
+  "files": [
+    {
+      "id": "snv-indel",
+      "file": "snv-indel.parquet",
+      "bytes": 3260,
+      "sha256": "350ed8bf8b6c60f415477a141ec70e260cfbed8bff069228c51f71bbd2bc73b4",
+      "rows": 24,
+      "columns": [
+        "Gene",
+        "Chromosome",
+        "Position",
+        "Ref",
+        "Alt",
+        "VAF",
+        "Depth",
+        "NormalDepth",
+        "Filter"
+      ]
+    },
+    {
+      "id": "cnv-gene",
+      "file": "cnv-gene.parquet",
+      "bytes": 2427,
+      "sha256": "8473bb9ec47ca0975b338b37cc14e7f45d98243adce7cdd077fc0a710a19b50e",
+      "rows": 12,
+      "columns": [
+        "Gene",
+        "Chromosome",
+        "Start",
+        "End",
+        "CopyNumber",
+        "Log2Ratio",
+        "Type"
+      ]
+    },
+    {
+      "id": "fusion",
+      "file": "fusion.parquet",
+      "bytes": 2121,
+      "sha256": "cff1f67113d3e49dcd7aacf7715c237f96b7bada45ae0ff3d80023315b07f8b4",
+      "rows": 3,
+      "columns": [
+        "Gene",
+        "Partner",
+        "Chromosome",
+        "Position",
+        "SplitReads",
+        "SpanningReads",
+        "Filter"
+      ]
+    }
+  ]
+}

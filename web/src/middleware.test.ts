@@ -53,3 +53,15 @@ it('permits ordinary analysis pages and leaves non-detail routes alone',async()=
  expect((await middleware(new NextRequest('https://zhiji.example/tasks/new'))).status).toBe(200);
  expect(checkTaskDetailAccess).not.toHaveBeenCalled();
 });
+
+it('overwrites forged demo markers and excludes business routes from the public policy', async () => {
+  const forged = new NextRequest('https://zhiji.example/dashboard', { headers: { 'x-zhiji-public-demo': '1' } });
+  const app = await middleware(forged);
+  expect(app.headers.get('x-middleware-request-x-zhiji-public-demo')).toBe('0');
+  const demo = await middleware(new NextRequest('https://zhiji.example/demo?lang=en'));
+  expect(demo.headers.get('x-middleware-request-x-zhiji-public-demo')).toBe('1');
+  expect(demo.headers.get('x-middleware-request-x-zhiji-demo-locale')).toBe('en');
+  const connect = demo.headers.get('content-security-policy')?.split('; ').find(d => d.startsWith('connect-src'));
+  expect(connect).toContain('https://zhiji.example/demo/somatic-v1/');
+  expect(connect).not.toMatch(/'self'|\/api/);
+});

@@ -148,7 +148,11 @@ func (p *Plugin) StartWorkers(ctx context.Context, deps *octapp.CoreDeps) ([]fun
 	if deps.DB == nil || deps.Config.IsSaaS() {
 		return nil, nil
 	}
-	return []func(){p.localRuntime(deps).Start(ctx)}, nil
+	stopRetention, err := handler.StartRetention(ctx, deps)
+	if err != nil {
+		return nil, err
+	}
+	return []func(){p.localRuntime(deps).Start(ctx), stopRetention}, nil
 }
 
 // RegisterRoutes mounts ZhiJi's clean somatic API routes onto /api/v1 using
@@ -249,6 +253,9 @@ func (p *Plugin) RegisterRoutes(_ *gin.Engine, v1 *gin.RouterGroup, deps *octapp
 	// Somatic tasks and interpretation results
 	taskHandler := handler.NewTaskHandler(deps)
 	resultHandler := handler.NewResultHandler(deps)
+	if !deps.Config.IsSaaS() {
+		resultHandler.RegisterReports(v1.Group("", authMW))
+	}
 	v1.GET("/dashboard/stats", authMW, taskHandler.Stats)
 	v1.GET("/history/sync", authMW, resultHandler.History)
 	v1.GET("/history/focuses/:focus", authMW, resultHandler.History)

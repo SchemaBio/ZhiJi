@@ -15,6 +15,7 @@ import * as React from 'react';
 import { CheckCircle2, Coins, XCircle } from 'lucide-react';
 import { AppModal, FilePicker } from '@/components/shared';
 import { ApiError } from '@/lib/api';
+import { TaskBillingNotice } from './TaskBillingNotice';
 import { calculateEstimatedCredits, getBillingBalance, getBillingConfig, notifyBillingUpdated, type BillingBalance, type BillingConfig } from '@/lib/billing';
 import { getRuntimeBackendFlavor } from '@/lib/runtime-config';
 import { tasksApi, type TaskBatchCreateResponse, type TaskBatchInputRow, type TaskBatchPreviewResponse } from '@/lib/tasks';
@@ -172,6 +173,7 @@ export function BatchTaskModal({ isOpen, onClose, onCompleted }: BatchTaskModalP
       }
     >
       <div className="space-y-5">
+        {isSaaS && !result && <TaskBillingNotice config={billingConfig} />}
         <RetentionNotice kind="task" acknowledgement={isSaaS?{checked:acknowledged,onChange:setAcknowledged,disabled:loading||submitting}:undefined} />
         <div className="space-y-3">
           <p className="text-sm text-fg-muted">{t("tasks.xlsxOnlyUpToTasksAndMb792731")}</p>

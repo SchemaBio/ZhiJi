@@ -219,7 +219,7 @@ func (h *TaskHandler) Action(runner *service.Runtime, action string) gin.Handler
 			return
 		}
 		var task coremodel.Task
-		err := applyOrgScope(db, c, h.deps).Where("uuid = ?", c.Param("id")).First(&task).Error
+		err := applyOrgScope(db, c, h.deps).Where("expires_at IS NULL OR expires_at > ?", time.Now()).Where("uuid = ?", c.Param("id")).First(&task).Error
 		if err == nil {
 			err = runner.Action(c.Request.Context(), &task, action)
 		}

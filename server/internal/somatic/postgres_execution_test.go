@@ -93,6 +93,11 @@ func testLocalExecution(t *testing.T, dsn string) {
 	cfg.Task.ReferenceDir = t.TempDir()
 	cfg.Storage.LocalDir = t.TempDir()
 	cfg.Storage.Provider = "local"
+	cfg.Storage.RetentionDays = 30
+	cfg.RetentionBackupPolicyVerified = true
+	cfg.Storage.BAMRetentionDays = 7
+	t.Setenv("ZHIJI_LOCAL_UPLOAD_CLEANUP_ENABLED", "true")
+	t.Setenv("ZHIJI_LOCAL_BAM_CLEANUP_ENABLED", "true")
 	cfg.Storage.ScanLocalDir = t.TempDir()
 	cfg.IGV.HG38.FASTAPath = ""
 	exe, err := os.Executable()
@@ -261,6 +266,25 @@ func testLocalExecution(t *testing.T, dsn string) {
 	normalInput, err := json.Marshal(gin.H{"internal_id": "N1", "read1_path": r1, "read2_path": r2})
 	must(err)
 	call("POST", "/data/local-import", string(normalInput), 201)
+	var live cm.DataAsset
+	must(db.First(&live, "uuid = ?", job.Files[0].ID).Error)
+	if live.ExpiresAt == nil || !live.ExpiresAt.After(time.Now().AddDate(0, 0, 29)) {
+		t.Fatal("upload retention not applied")
+	}
+	past := time.Now().Add(-time.Hour)
+	var paths []string
+	for i := 0; i < 2; i++ {
+		id := uuid.NewString()
+		asset := cm.DataAsset{UUID: id, Provider: cm.UploadProviderLocal, Source: cm.DataAssetSourceLocalImport, Status: cm.FileStatusCompleted, FileName: "fixture.bed", StorageKey: id + ".bed", FileSize: 7, ReadType: "bed", ExpiresAt: &past}
+		must(db.Create(&asset).Error)
+		path := filepath.Join(cfg.Storage.LocalDir, asset.StorageKey)
+		must(os.WriteFile(path, []byte("fixture"), 0600))
+		paths = append(paths, path)
+		if i == 1 {
+			must(db.Create(&cm.TaskDataAsset{AssetID: asset.ID, TaskUUID: uuid.NewString(), InputRole: "bed"}).Error)
+		}
+		call("GET", "/data/assets/"+id+"/download", "", 404)
+	}
 	cleanups, err := plugin.StartWorkers(t.Context(), deps)
 	must(err)
 	for _, cleanup := range cleanups {
@@ -294,6 +318,14 @@ func testLocalExecution(t *testing.T, dsn string) {
 		t.Fatal("missing imported dataset")
 	}
 	call("DELETE", "/data/assets/"+job.Files[0].ID, "", 409)
+	if _, err := os.Stat(paths[0]); !os.IsNotExist(err) {
+		t.Fatal("expired upload not cleaned")
+	}
+	for _, path := range []string{paths[1], r1, r2} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal("referenced asset or external original removed")
+		}
+	}
 	failed := waitForRun(pairID)
 	if failed.Status != cm.TaskStatusCompleted || failed.ResultImportStatus != cm.ResultImportStatusFailed {
 		t.Fatalf("expected import failure, got %s/%s %s", failed.Status, failed.ResultImportStatus, failed.Error)

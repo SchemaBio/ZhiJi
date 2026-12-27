@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { billingTransactionTaskId, summarizeTaskBilling, getBillingConfig, calculateEstimatedCredits, type BillingTransaction } from './billing';
 
 it('does not turn an approval credit grant user reference into a task link', () => {
@@ -55,24 +55,38 @@ describe('task reservations across retries', () => {
   });
 });
 
-vi.mock('./api', () => ({ api: { get: vi.fn() } }));
+afterEach(() => vi.unstubAllGlobals());
 
-it('reads uncached organization rates rather than the platform administrator baseline', async () => {
-  const { api } = await import('./api');
+it('requests uncached organization rates for the somatic-v1 workflow', async () => {
   const config = { credits_per_minute: 1, credit_rate_multiplier: 2, download_credits: 1, min_balance: -20 };
-  vi.mocked(api.get).mockResolvedValueOnce(config);
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ data: config }));
+  vi.stubGlobal('fetch', fetcher);
   expect(await getBillingConfig()).toEqual(config);
-  expect(api.get).toHaveBeenCalledWith('/v1/billing/effective-config', { coreApi: false, cache: 'no-store' });
-  expect(calculateEstimatedCredits(60, config)).toBe(120);
+  expect(fetcher).toHaveBeenCalledWith(
+    '/api/v1/billing/effective-config?workflow_contract_version=somatic-v1',
+    expect.objectContaining({ method: 'GET', cache: 'no-store' }),
+  );
+  expect(calculateEstimatedCredits(60, config)).toBe(138);
 });
 
-it('reserves exactly 50 credits for VCF annotation regardless of estimate and rate', () => {
-  for (const minutes of [1, 25, 60, 999]) {
-    expect(calculateEstimatedCredits(minutes, null, 'vcf2anno')).toBe(50);
-    expect(calculateEstimatedCredits(minutes, { credits_per_minute: 7, credit_rate_multiplier: 3 } as never, 'vcf2anno')).toBe(50);
-  }
-  expect(calculateEstimatedCredits(60, { credits_per_minute: 1, credit_rate_multiplier: 2 } as never, 'single')).toBe(120);
+it('reserves 115% with exact rounding and applies the VCF floor', () => {
+  const config = { credits_per_minute: 1, credit_rate_multiplier: 1, download_credits: 1, min_balance: -20 };
+  expect(calculateEstimatedCredits(25, null, 'vcf2anno')).toBeNull();
+  expect(calculateEstimatedCredits(999, config, 'vcf2anno')).toBe(29);
+  expect(calculateEstimatedCredits(25, { ...config, workflow_multiplier: 0.5 }, 'vcf2anno')).toBe(20);
+  expect(calculateEstimatedCredits(70, config, 'tumor_single')).toBe(81);
+  expect(calculateEstimatedCredits(100, config, 'tumor_single')).toBe(115);
+  expect(calculateEstimatedCredits(70, { ...config, credit_rate_multiplier: 1.2, workflow_multiplier: 1.25 }, 'tumor_single')).toBe(121);
 });
+
+it.each([['tumor_single', 23], ['tumor_paired', 23]] as const)(
+  'uses the %s workflow rate without a family minimum',
+  (template, minimum) => {
+    const config = { credits_per_minute: 1, credit_rate_multiplier: 2 } as never;
+    expect(calculateEstimatedCredits(10, config, template)).toBe(minimum);
+    expect(calculateEstimatedCredits(60, config, template)).toBe(138);
+  },
+);
 
 it('does not turn Stripe payment order references into task links', () => {
  for (const billing_basis of ['stripe_payment', 'stripe_test_payment']) {

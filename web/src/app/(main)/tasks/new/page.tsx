@@ -28,6 +28,7 @@ import {
   type TaskPipelineOption,
   type TaskSampleListItem,
 } from '@/lib/task-resources';
+import { TaskBillingNotice } from '../components/TaskBillingNotice';
 import { calculateEstimatedCredits, getBillingBalance, getBillingConfig, type BillingBalance, type BillingConfig } from '@/lib/billing';
 import { getRuntimeBackendFlavor } from '@/lib/runtime-config';
 import {TrioSummary,useTrioContext} from '@/components/shared/TrioSummary';
@@ -252,7 +253,9 @@ export default function NewAnalysisPage() {
         <div className="border-b border-border-default pb-4">
           <p className="text-sm font-medium text-fg-default">{t("tasks.estimatedRuntime46b89b")}</p>
           <p className="mt-1 text-xs leading-5 text-fg-muted">
-            {estimateStatus === 'loading'
+            {isVCF && (estimateStatus === 'ready' || estimateStatus === 'fallback')
+              ? t('billing.vcfReservation')
+              : estimateStatus === 'loading'
               ? t("tasks.estimatingFromSelectedInput244ab0")
               : estimateStatus === 'ready'
                 ? t("tasks.estimatedMinutesBasedOnLinkedRR037883", {p0: String(estimatedMinutes)})
@@ -262,6 +265,7 @@ export default function NewAnalysisPage() {
           </p>
         </div>
 
+        {isSaaS && <TaskBillingNotice config={billingConfig} />}
         {isSaaS && (
           <div className={`flex flex-wrap items-center justify-between gap-4 border-b pb-4 ${insufficientCredits ? 'border-danger-muted' : 'border-border-default'}`}>
             <div className="flex items-center gap-2">
@@ -269,7 +273,7 @@ export default function NewAnalysisPage() {
               <div>
                 <div className="text-sm font-medium text-fg-default">{t("tasks.estimatedReservationaa9641")}{estimatedCredits ?? '--'} {t("billing.creditse6d317")}</div>
                 <div className="text-xs text-fg-muted">
-                  {t(isVCF ? "billing.vcfReservation" : "tasks.finalSettlementUsesActualRuntime296a82")}</div>
+                  {t("tasks.finalSettlementUsesActualRuntime296a82")}</div>
               </div>
             </div>
             <div className="text-right">

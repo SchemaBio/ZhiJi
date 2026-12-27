@@ -43,7 +43,8 @@ interface AuthContextType {
   currentOrg: UserOrganizationInfo | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password: string, remember?: boolean) => Promise<void>;
+  login: (email: string, password: string, remember?: boolean, activationCode?: string) => Promise<void>;
+  resendActivation: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   updateProfile: (data: { name: string }) => Promise<User>;
   changePassword: (oldPassword: string, newPassword: string) => Promise<void>;
@@ -174,7 +175,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [applySession, resetSession]);
 
-  const login = useCallback(async (email: string, password: string, remember = false) => {
+  const login = useCallback(async (email: string, password: string, remember = false, activationCode?: string) => {
     setIsLoading(true);
     try {
       if (DEV_MOCK_AUTH) {
@@ -182,7 +183,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const hashedPassword = await hashPassword(password, email);
-      const response: LoginResponse = await authApi.login({ email, password: hashedPassword, remember });
+      const response: LoginResponse = await authApi.login({
+        email,
+        password: hashedPassword,
+        remember,
+        ...(activationCode ? { activation_code: activationCode } : {}),
+      });
 
       localStorage.removeItem(STORAGE_KEYS.LEGACY_AUTH_TOKENS);
       applySession(response.user, response.currentOrg ?? response.organizations[0] ?? null);
@@ -190,6 +196,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false);
     }
   }, [applySession]);
+
+  const resendActivation = useCallback(async (email: string, password: string) => {
+    if (DEV_MOCK_AUTH) {
+      return;
+    }
+    const hashedPassword = await hashPassword(password, email);
+    await authApi.resendActivation({ email, password: hashedPassword });
+  }, []);
 
   const logout = useCallback(async () => {
     try {
@@ -303,6 +317,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isLoading,
     isAuthenticated: !!user,
     login,
+    resendActivation,
     logout,
     updateProfile,
     changePassword,

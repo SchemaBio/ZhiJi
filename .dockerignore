@@ -27,3 +27,4 @@ web/public/duckdb
 web/coverage
 web/*.tsbuildinfo
 output
+web/public/demo-engine/

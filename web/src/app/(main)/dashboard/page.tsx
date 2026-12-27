@@ -20,6 +20,10 @@ import type { AnalysisTask, TaskStatsResponse } from '@/types/task';
 import { taskDisplayStatus, taskStatusConfig, taskStatusClass } from '@/lib/task-presentation';
 
 interface DashboardStats {
+  fileCount?: number;
+  fileBytes?: number;
+  expiringFiles?: number;
+  pendingReports?: number;
   totalSamples: number;
   pendingTasks: number;
   waitingDataTasks: number;
@@ -156,10 +160,10 @@ function DashboardPageContent() {
 
   const cards = [
     { title: t("common.totalSamplesd7dd99"), value: stats.totalSamples, hint: '', icon: Users, href: '/samples', tone: 'neutral' },
-    { title: t("common.pending59a9eb"), value: stats.pendingTasks, hint: loading || error.includes('统计概览') ? '' : t("common.awaitingData424f97", {p0: String(stats.waitingDataTasks)}), icon: FlaskConical, href: '/tasks', tone: 'warning' },
+    { title: t("common.pending59a9eb"), value: stats.pendingTasks, hint: loading || error.includes(t('common.overview630ee6')) ? '' : t("common.awaitingData424f97", {p0: String(stats.waitingDataTasks)}), icon: FlaskConical, href: '/tasks', tone: 'warning' },
     { title: t("admin.running594249"), value: stats.runningTasks, hint: '', icon: Clock3, href: '/tasks', tone: 'info' },
     { title: t("admin.completede99b48"), value: stats.completedTasks, hint: '', icon: CheckCircle2, href: '/tasks', tone: 'success' },
-    { title: t("common.failedTasks174189"), value: stats.failedTasks, hint: loading || error.includes('运行指标') ? '' : t("common.inThePastHours248692", {p0: String(taskStats.failed_last_24h)}), icon: XCircle, href: '/tasks', tone: 'danger' },
+    { title: t("common.failedTasks174189"), value: stats.failedTasks, hint: loading || error.includes(t('common.runtimeMetrics63e240')) ? '' : t("common.inThePastHours248692", {p0: String(taskStats.failed_last_24h)}), icon: XCircle, href: '/tasks', tone: 'danger' },
   ] as const;
 
   return (
@@ -202,7 +206,7 @@ function DashboardPageContent() {
               <span className={`text-sm ${toneClasses.text}`}>{title}</span>
               <Icon className={`h-4 w-4 ${toneClasses.text}`} />
             </div>
-            <div className={`mt-4 text-2xl font-semibold ${toneClasses.value}`}>{loading || error.includes('统计概览') ? '—' : value}</div>
+            <div className={`mt-4 text-2xl font-semibold ${toneClasses.value}`}>{loading || error.includes(t('common.overview630ee6')) ? '—' : value}</div>
             <div className={`mt-1 min-h-4 truncate text-xs ${toneClasses.text}`}>{hint}</div>
           </Link>
           );
@@ -237,7 +241,7 @@ function DashboardPageContent() {
                 </Link>
               ))}
             </div>
-          ) : loading ? <p role="status" className="p-8 text-center text-sm text-fg-muted">{t("common.loadingRecentTasks5d75b5")}</p> : error.includes('最近任务') ? <p className="p-8 text-center text-sm text-fg-muted">{t("common.recentTasksUnavailablee35a5e")}</p> : (
+          ) : loading ? <p role="status" className="p-8 text-center text-sm text-fg-muted">{t("common.loadingRecentTasks5d75b5")}</p> : error.includes(t('admin.recentTasksabc5c3')) ? <p className="p-8 text-center text-sm text-fg-muted">{t("common.recentTasksUnavailablee35a5e")}</p> : (
             <EmptyState
               icon={<Database />}
               title={t("common.noTasks15652e")}
@@ -248,12 +252,18 @@ function DashboardPageContent() {
       <aside className="yj-panel overflow-hidden" aria-labelledby="dashboard-attention-title">
         <div className="yj-panel-header"><h3 id="dashboard-attention-title" className="yj-section-title">{t("common.pendingActions0b0efa")}</h3></div>
         <dl className="divide-y divide-border-default px-4 text-sm">
-          <div className="flex items-center justify-between py-3"><dt>{t("common.tasksAwaitingInterpretation195c3f")}</dt><dd className="font-semibold tabular-nums">{loading || error.includes('运行指标') ? '—' : taskStats.status_distribution.pending_interpretation ?? 0}</dd></div>
-          <div className="flex items-center justify-between py-3"><dt>{t("common.awaitingSequencingData844492")}</dt><dd className="font-semibold tabular-nums">{loading || error.includes('统计概览') ? '—' : stats.waitingDataTasks}</dd></div>
-          <div className="flex items-center justify-between py-3"><dt>{t("common.failuresInThePastHours598418")}</dt><dd className="font-semibold tabular-nums text-danger-fg">{loading || error.includes('运行指标') ? '—' : taskStats.failed_last_24h}</dd></div>
-          <div className="flex items-center justify-between py-3"><dt>{t("common.importFailuresInThePastDaysfab0c7")}</dt><dd className="font-semibold tabular-nums text-warning-fg">{loading || error.includes('运行指标') ? '—' : taskStats.result_import_failed_last_7d}</dd></div>
+          <div className="flex items-center justify-between py-3"><dt>{t("common.tasksAwaitingInterpretation195c3f")}</dt><dd className="font-semibold tabular-nums">{loading || error.includes(t('common.runtimeMetrics63e240')) ? '—' : taskStats.status_distribution.pending_interpretation ?? 0}</dd></div>
+          <div className="flex items-center justify-between py-3"><dt>{t("common.awaitingSequencingData844492")}</dt><dd className="font-semibold tabular-nums">{loading || error.includes(t('common.overview630ee6')) ? '—' : stats.waitingDataTasks}</dd></div>
+          <div className="flex items-center justify-between py-3"><dt>{t("common.failuresInThePastHours598418")}</dt><dd className="font-semibold tabular-nums text-danger-fg">{loading || error.includes(t('common.runtimeMetrics63e240')) ? '—' : taskStats.failed_last_24h}</dd></div>
+          <div className="flex items-center justify-between py-3"><dt>{t("common.importFailuresInThePastDaysfab0c7")}</dt><dd className="font-semibold tabular-nums text-warning-fg">{loading || error.includes(t('common.runtimeMetrics63e240')) ? '—' : taskStats.result_import_failed_last_7d}</dd></div>
         </dl>
         <div className="flex flex-wrap gap-2 border-t border-border-default p-4"><Link className="yj-tool-button" href="/tasks">{t("common.manageTasksb1a212")}</Link><Link className="yj-tool-button" href="/data">{t("common.matchDatab50c4f")}</Link></div>
+        <dl className="divide-y divide-border-default border-t border-border-default px-4 text-sm">
+          {stats.fileCount != null && <div className="flex items-center justify-between py-3"><dt><a href="/data">{t('reportCenter.files')}</a></dt><dd className="tabular-nums">{stats.fileCount} · {((stats.fileBytes ?? 0) / 2 ** 30).toLocaleString(t.locale, { maximumFractionDigits: 2 })} GiB</dd></div>}
+          {stats.expiringFiles != null && <div className="flex items-center justify-between py-3"><dt>{t('reportCenter.expiring')}</dt><dd>{stats.expiringFiles}</dd></div>}
+          {stats.pendingReports != null && <div className="flex items-center justify-between py-3"><dt>{t('reportCenter.reports')}</dt><dd>{stats.pendingReports}</dd></div>}
+        </dl>
+        <a href="/demo" className="block border-t border-border-default p-4 text-sm text-accent-fg hover:underline">{t('reportCenter.demo')} →</a>
       </aside>
       </div>
     </PageContent>

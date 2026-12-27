@@ -6,6 +6,7 @@ import { AuthLayout } from '@/components/auth/AuthLayout';
 import { LoginForm } from '@/components/auth/LoginForm';
 import { RegisterForm } from '@/components/auth/RegisterForm';
 import { RegistrationVerification } from '@/components/auth/RegistrationVerification';
+import { useText } from '@/i18n/useText';
 import { getRuntimeBackendFlavor } from '@/lib/runtime-config';
 import { useAuth } from '@/components/providers/AuthProvider';
 
@@ -23,6 +24,7 @@ function useOptionalAuth() {
 
 export function AuthPage({ initialMode }: AuthPageProps) {
   const router = useRouter();
+  const t = useText();
   const canRegister = getRuntimeBackendFlavor() === 'cuttlefish';
   const auth = useOptionalAuth();
   const authLoading = auth?.isLoading ?? false;
@@ -33,6 +35,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
   const [submitted, setSubmitted] = React.useState(false);
   const [submittedEmail, setSubmittedEmail] = React.useState('');
   const [email, setEmail] = React.useState('');
+  const [initialActivationCode, setInitialActivationCode] = React.useState('');
   const [isBusy, setIsBusy] = React.useState(false);
   const [switched, setSwitched] = React.useState(false);
 
@@ -69,9 +72,22 @@ export function AuthPage({ initialMode }: AuthPageProps) {
   React.useEffect(() => {
     // Read browser-only state after hydration so the first render matches SSR.
     const search = window.location.search;
-    setQuery(search);
-    const urlMode = new URLSearchParams(search).get('mode');
+    const urlParams = new URLSearchParams(search);
+    const urlMode = urlParams.get('mode');
     if (urlMode === 'register' || urlMode === 'login') setMode(urlMode);
+    const urlEmail = urlParams.get('email')?.trim();
+    if (urlEmail) setEmail(urlEmail);
+    const urlCode = urlParams.get('code')?.trim();
+    if (urlCode) {
+      if (getRuntimeBackendFlavor() === 'cuttlefish') setInitialActivationCode(urlCode);
+      urlParams.delete('code');
+      const cleaned = urlParams.toString();
+      const nextUrl = `${window.location.pathname}${cleaned ? `?${cleaned}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+      setQuery(cleaned ? `?${cleaned}` : '');
+    } else {
+      setQuery(search);
+    }
     const handlePopState = () => {
       if (busyRef.current) {
         pendingNavigation.current = window.location.search;
@@ -178,9 +194,12 @@ export function AuthPage({ initialMode }: AuthPageProps) {
           nextPath={nextPath}
           accountDeleted={accountDeleted}
           registeredPending={registeredPending}
+          initialActivationCode={initialActivationCode}
+          onActivationCodeClear={() => setInitialActivationCode('')}
           autoFocusTitle={switched}
         />
       )}
+      {mode === 'login' && !submitted && <a href="/demo" className="mt-4 block text-center text-sm text-accent-fg hover:underline">{t('reportCenter.demo')} →</a>}
     </AuthLayout>
   );
 }

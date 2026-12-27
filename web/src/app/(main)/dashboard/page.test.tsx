@@ -106,3 +106,14 @@ it('does not restore stale tasks when organization context changes during a requ
   await act(async () => { finishOld(taskList([task('old-org-task', 'running')])); });
   expect(screen.queryByText('old-org-task')).not.toBeInTheDocument();
 });
+
+it('shows local data usage, near expiry and reports to review', async () => {
+  availableStats();
+  vi.mocked(api.get).mockResolvedValue({ fileCount: 7, fileBytes: 2 ** 31, expiringFiles: 3, pendingReports: 4 });
+  vi.mocked(tasksApi.list).mockResolvedValue(taskList([]));
+  render(<DashboardPage />);
+  expect(await screen.findByText('7 · 2 GiB')).toBeInTheDocument();
+  expect(screen.getByText('7 天内到期的文件').nextElementSibling).toHaveTextContent('3');
+  expect(screen.getByText('待审核报告').nextElementSibling).toHaveTextContent('4');
+  expect(screen.getByRole('link', { name: /Demo/ })).toHaveAttribute('href', '/demo');
+});

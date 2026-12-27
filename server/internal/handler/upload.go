@@ -115,7 +115,7 @@ func (h dataHandler) maxSize() int64 {
 	return int64(mb) << 20
 }
 func localAssets(db *gorm.DB) *gorm.DB {
-	return db.Model(&cm.DataAsset{}).Where("provider = ? AND status NOT IN ?", cm.UploadProviderLocal, []string{"deleted", "deleting"})
+	return db.Model(&cm.DataAsset{}).Where("expires_at IS NULL OR expires_at > ?", time.Now()).Where("provider = ? AND status NOT IN ?", cm.UploadProviderLocal, []string{"deleted", "deleting"})
 }
 func lookupAsset(db *gorm.DB, id string, lock bool) (cm.DataAsset, error) {
 	var a cm.DataAsset
@@ -399,6 +399,7 @@ func (h dataHandler) publish(c *gin.Context, a cm.DataAsset, path, session strin
 				return errAssetConflict
 			}
 		}
+		a.ExpiresAt = service.RetentionDeadline(time.Now(), h.deps.Config.Storage.RetentionDays)
 		if err := updateUploadState(tx, &a, cm.FileStatusCompleted); err != nil {
 			return err
 		}

@@ -28,6 +28,7 @@ import {
   type TaskSampleListItem,
   type TaskTemplateOption,
 } from '@/lib/task-resources';
+import { TaskBillingNotice } from './TaskBillingNotice';
 import { calculateEstimatedCredits, getBillingBalance, getBillingConfig, type BillingBalance, type BillingConfig } from '@/lib/billing';
 import { getRuntimeBackendFlavor } from '@/lib/runtime-config';
 import { tasksApi } from '@/lib/tasks';
@@ -321,6 +322,7 @@ export function NewTaskModal({ isOpen, onClose, onSubmit }: NewTaskModalProps) {
           </p>
         </div>
 
+        {isSaaS && <TaskBillingNotice config={billingConfig} />}
         {isSaaS && (
           <div className={`flex items-center justify-between gap-4 border-y py-3 ${insufficientCredits ? 'border-danger-muted' : 'border-border-default'}`}>
             <div className="flex items-center gap-2">
@@ -328,9 +330,7 @@ export function NewTaskModal({ isOpen, onClose, onSubmit }: NewTaskModalProps) {
               <div>
                 <div className="text-sm font-medium text-fg-default">{t("tasks.estimatedReservationaa9641")}{estimatedCredits ?? '--'} {t("billing.creditse6d317")}</div>
                 <div className="text-xs text-fg-muted">
-                  {isVCF && (estimateStatus === 'ready' || estimateStatus === 'fallback')
-                    ? t('billing.vcfReservation')
-                    : estimateStatus === 'loading'
+                  {estimateStatus === 'loading'
                     ? t("tasks.calculatingReservationFinalSettlementUsesActualRuntime65b79b")
                     : estimateStatus === 'ready'
                       ? t("tasks.basedOnTheServerEstimateOfMinutes5ccf25", {p0: String(estimatedMinutes)})

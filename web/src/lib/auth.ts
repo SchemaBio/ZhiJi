@@ -96,6 +96,10 @@ export const authApi = {
     return response;
   },
 
+  resendActivation: async (data: { email: string; password: string }): Promise<{ message?: string }> => {
+    return api.post<{ message?: string }>('/v1/auth/activation/resend', data, { coreApi: false });
+  },
+
   logout: async (): Promise<void> => {
     try {
       await api.post('/v1/auth/logout', undefined, { coreApi: false });

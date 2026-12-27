@@ -36,7 +36,7 @@ func (h *ResultHandler) History(c *gin.Context) {
 	}
 	var tasks []coremodel.Task
 	if err := applyOrgScope(db.Model(&coremodel.Task{}), c, h.deps).
-		Select("uuid,name,sample_id,internal_id,execution_attempt_id,pipeline,template,updated_at").
+		Where("expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP").Select("uuid,name,sample_id,internal_id,execution_attempt_id,pipeline,template,updated_at").
 		Where("uuid IN (?)", db.Model(&model.ResultRowAdjustment{}).Select("task_uuid")).Find(&tasks).Error; err != nil {
 		response.ErrorInternal(c, "history tasks unavailable")
 		return

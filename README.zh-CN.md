@@ -68,6 +68,28 @@ pnpm dev                    # 默认监听 :3002
 
 可将 `ZHIJI_TEST_POSTGRES_DSN` 指向独立测试库，再执行 `go test -count=1 ./internal/somatic -run TestPostgresWorkbench` 验证数据库接口。测试会创建独立的临时 schema，模拟执行器进程并检查上传、任务状态和导入，结束后清理临时 schema。
 
+## 报告、公开 Demo 与数据留存
+
+登录页和 Dashboard 均可进入 [只读 Demo](web/src/app/demo/DemoBrowser.tsx)。直接访问 `/demo` 或 `/demo?lang=en` 即可使用。浏览器校验三个合成 Parquet 文件的 SHA-256 后，使用同源 DuckDB WASM 完成搜索、染色体筛选、排序与分页。公开资源位于 `web/public/demo/somatic-v1/`，任何人都能下载，禁止放入真实样本或业务文件。部署时请使用 HTTPS，开发环境可用 localhost。
+
+自部署版在任务的文件页提供报告预览与归档。先选择关注位点，再用内置 `ZhiJi · Somatic XLSX` 导出样本概览、关注位点和 QC，也可上传最多 12 MiB 的 PDF 或 XLSX。生成和上传会创建草稿，内容保存在 PostgreSQL 中，备份时请计入这部分空间。提交审核后需先完成解读，再由另一位有解读权限的用户审核。发布前系统重新核对当前执行批次和解读快照。上传文件的内容需人工核对，系统只检查格式、大小与关联快照。
+
+外部渲染默认关闭。如需使用，在 `ZHIJI_REPORT_ENDPOINTS` 配置经授权的完整 HTTPS 地址，多个地址用逗号分隔。然后在报告服务设置中创建个人模板。服务须支持 `report-snapshot-v2`，按 `Idempotency-Key` 去重并返回 PDF 或 XLSX。调用时会向该地址发送样本编号、肿瘤类型、质控指标、关注位点及人工解读。密钥加密依赖部署的 JWT 密钥，轮换后需要重新填写报告服务密钥。
+
+### 自部署留存策略
+
+| 配置 | 默认值 | 作用 |
+| --- | --- | --- |
+| `DATA_RETENTION_DAYS` | `0` | 新上传和本地导入副本从完成时起保留的天数。0 表示不设截止日期。 |
+| `BAM_RETENTION_DAYS` | `0` | 可选 0 或 7。选择 7 后，以结果导入时间为准，缺失时使用任务结束时间。到期后下载和 IGV 均隐藏 BAM 及索引，包括已有任务。 |
+| `ZHIJI_LOCAL_UPLOAD_CLEANUP_ENABLED` | `false` | 清理已到期且没有任务或样本引用的托管副本。保留扫描目录、导入源文件和仍被引用的文件。 |
+| `ZHIJI_LOCAL_BAM_CLEANUP_ENABLED` | `false` | 仅在 7 天策略下，清理本机调度、成功入库且属于当前执行目录的已登记 BAM 与对应索引。 |
+| `RETENTION_BACKUP_POLICY_VERIFIED` | `false` | 核对备份和恢复策略后才可设为 true 并启用上述清理开关。 |
+
+到期拦截与物理删除相互独立。开启清理后，服务启动时立即执行一次，之后每小时执行。两个清理开关只适用于本地存储。启用前请核对现有任务的导入日期和数据目录。Dashboard 显示可用文件数量、总大小、7 天内即将到期的文件及待审核报告数量。
+
+SaaS 版继续通过 Cuttlefish 获取 `somatic-v1` 生效费率、账单和受保护下载链接。登录页支持首次激活和重发激活码，邮件链接可使用 `/login?email=…&code=…`。不要将包含激活码的请求参数写入代理日志。
+
 ## Docker
 
 ```sh

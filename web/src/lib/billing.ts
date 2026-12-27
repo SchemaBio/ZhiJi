@@ -26,6 +26,11 @@ export interface BillingTransaction {
   related_task_id?: string;
   description?: string;
   billing_basis?: string;
+  billing_quantity?: number;
+  billing_unit?: string;
+  billed_minutes?: number;
+  credits_per_minute?: number;
+  credit_rate_multiplier?: number;
   billing_state?: 'reserved' | 'settled' | 'refunded';
   created_by: number;
   created_at: string;
@@ -40,6 +45,7 @@ export function billingTransactionTaskId(row: BillingTransaction): string | null
 }
 
 export interface BillingConfig {
+  workflow_multiplier?: number;
   credits_per_minute: number;
   credit_rate_multiplier: number;
   download_credits: number;
@@ -74,13 +80,20 @@ export function notifyBillingUpdated() {
 }
 
 export function calculateEstimatedCredits(minutes: number, config: BillingConfig | null, template?: string): number | null {
-  if (template === 'vcf2anno') return 50;
+  const taskTemplate = template?.trim().toLowerCase();
   if (!config) return null;
-  const normalizedMinutes = Math.max(1, Math.trunc(minutes) || 1);
-  const calculated = Math.round(
-    normalizedMinutes * config.credits_per_minute * config.credit_rate_multiplier
-  );
-  return calculated > 0 ? calculated : config.credits_per_minute;
+  const estimate = taskTemplate === 'vcf2anno' ? 25 : Math.max(1, Math.ceil(minutes) || 1);
+  if (!Number.isSafeInteger(estimate) || !Number.isSafeInteger(config.credits_per_minute)
+      || !Number.isFinite(config.credit_rate_multiplier) || !Number.isFinite(config.workflow_multiplier ?? 1)) return null;
+  // Mirror the effective tenant/platform × workflow multiplier snapshot.
+  // Integer arithmetic keeps whole-credit boundaries exact before rounding up.
+  const rate = BigInt(Math.round(config.credit_rate_multiplier * 1e6));
+  const workflow = BigInt(Math.round((config.workflow_multiplier ?? 1) * 1e4));
+  const scaled = BigInt(estimate) * BigInt(config.credits_per_minute) * rate * workflow * BigInt(115);
+  const divisor = BigInt(1e12);
+  const credits = Number((scaled + divisor - BigInt(1)) / divisor);
+  if (taskTemplate === 'vcf2anno') return Math.max(credits, 20);
+  return credits;
 }
 
 export function summarizeTaskBilling(
@@ -152,10 +165,14 @@ export async function getBillingBalance(): Promise<BillingBalance> {
 }
 
 export async function getBillingConfig(): Promise<BillingConfig> {
-  // Billing policy can be changed by Rossia while this tab is open. Do
+  // Billing policy can be changed by Cuttlefish while this tab is open. Do
   // not let the browser HTTP cache keep showing the previous organization
   // multiplier after a refresh or a route transition.
-  return api.get<BillingConfig>('/v1/billing/effective-config', { coreApi: false, cache: 'no-store' });
+  return api.get<BillingConfig>('/v1/billing/effective-config', {
+    coreApi: false,
+    cache: 'no-store',
+    params: { workflow_contract_version: 'somatic-v1' },
+  });
 }
 
 export async function getBillingTransactions(page = 1, pageSize = 20): Promise<BillingTransactionPage> {

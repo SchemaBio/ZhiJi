@@ -7,7 +7,7 @@ import {errorText} from '@/i18n/errors';
 import {ActionButton} from '@/components/shared/ActionButton';
 
 interface File {id:string;filename:string;size_bytes:number}
-interface Catalog {attempt_id:string;version?:string;zip_status:string;zip_error?:string;zip?:File;files?:File[];bams:File[];missing:string[]}
+interface Catalog {bam_expires_at?:string;attempt_id:string;version?:string;zip_status:string;zip_error?:string;zip?:File;files?:File[];bams:File[];missing:string[]}
 
 export function SelfHostedResultDownloads({taskId}:{taskId:string}) {
  const t=useText();
@@ -27,7 +27,11 @@ export function SelfHostedResultDownloads({taskId}:{taskId:string}) {
     const next=await api.get<Catalog>(base,{signal:controller.signal});
     if(controller.signal.aborted||current!==generation.current)return;
     setCatalog(next);setError('');
-    if(next.zip_status==='building')timer=setTimeout(()=>void load(),3000);
+    const untilExpiry = next.bam_expires_at ? Date.parse(next.bam_expires_at) - Date.now() : 0;
+    if (next.zip_status === 'building' || untilExpiry > 0) {
+      const wait = next.zip_status === 'building' ? 3000 : untilExpiry + 1000;
+      timer = setTimeout(() => void load(), Math.min(wait, 2_147_483_647));
+    }
    }catch(cause){if(!controller.signal.aborted&&current===generation.current)setError(errorText(cause,t));}
   };
   void load();
@@ -51,6 +55,7 @@ export function SelfHostedResultDownloads({taskId}:{taskId:string}) {
   {error&&<div role="alert" className="rounded-lg border border-danger-muted bg-danger-subtle p-3 text-sm text-danger-fg">{error}<ActionButton permission={null} action="retry" variant="ghost" onClick={()=>setReload(value=>value+1)}>{t('pipeline.retrye2d53a')}</ActionButton></div>}
   {!catalog&&!error&&<p role="status" className="text-sm text-fg-muted">{t('tasks.readingDownloadInformationb590b7')}</p>}
   {catalog&&<>
+    {catalog.bam_expires_at&&<p className="text-xs text-fg-muted">{t('reportCenter.bam')} · {new Date(catalog.bam_expires_at).toLocaleString(t.locale)}</p>}
    <article className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border-default bg-canvas-default p-5">
     <div><h4 className="font-semibold">{t('selfHostedDownloads.resultZIP')}</h4><p className="mt-1 text-xs text-fg-muted">{catalog.zip?`${catalog.zip.filename} · ${size(catalog.zip.size_bytes)}`:t('selfHostedDownloads.zipDescription')}</p></div>
     {catalog.zip_status==='ready'&&catalog.zip?fileLink(catalog.zip,t('selfHostedDownloads.downloadZIP')):<ActionButton permission={null} action="download" variant="primary" disabled={busy||catalog.zip_status==='building'} onClick={()=>void prepare()}>{busy||catalog.zip_status==='building'?t('tasks.preparingZipeca113'):t('selfHostedDownloads.prepareZIP')}</ActionButton>}

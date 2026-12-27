@@ -59,3 +59,55 @@ it.each(locales)('presents isolated development Stripe entries like live entries
   expect(billingTransactionDescription(row, t)).toBe(billingTransactionDescription(live, t));
  }
 });
+
+it('uses the original settlement snapshot to explain the core-time charge', () => {
+  expect(billingTransactionDescription({
+    ...reservation, billing_basis: 'task_settlement', billing_quantity: 32, billing_unit: 'vCPU',
+    billed_minutes: 40, credits_per_minute: 1, credit_rate_multiplier: 1.5,
+  })).toBe('32C · 40 分钟 · 每分钟 3 积分');
+});
+
+it('explains task pre-deductions and settlement top-ups clearly across locales', () => {
+  const preDeduct: BillingTransaction = {
+    ...reservation,
+    type: 'deduction',
+    amount: -129,
+    billing_basis: 'task_estimate',
+    billed_minutes: 56,
+    credits_per_minute: 1,
+    credit_rate_multiplier: 2,
+    description: 'Pre-deduct for task d47974fc-8202-4f55-9933-644fc0542c1b:45f2113d-eaa7-4f7a-9a2f-4082d33c3470 (estimated 56 min)',
+  };
+  expect(billingTransactionLabel(preDeduct)).toBe('任务预扣');
+  expect(billingTransactionDescription(preDeduct)).toBe('任务预扣 · 按 16C 预估 56 分钟 · 每分钟 2 积分（含 15% 缓冲/保底）');
+
+  const topUp: BillingTransaction = {
+    ...reservation,
+    type: 'deduction',
+    amount: -43,
+    billing_basis: 'task_settlement',
+    billing_quantity: 32,
+    billing_unit: 'vCPU',
+    billed_minutes: 43,
+    credits_per_minute: 1,
+    credit_rate_multiplier: 2,
+    description: 'Additional deduction for task d47974fc:45f2113d (actual 43 min, charged 129)',
+  };
+  expect(billingTransactionLabel(topUp)).toBe('结算补扣');
+  expect(billingTransactionDescription(topUp)).toBe('32C · 43 分钟 · 每分钟 4 积分（实耗 172，已预扣 129）');
+
+  const refund: BillingTransaction = {
+    ...reservation,
+    type: 'failure_refund',
+    amount: 129,
+    billing_basis: 'task_refund',
+    description: 'Full refund for task d47974fc:45f2113d',
+  };
+  expect(billingTransactionDescription(refund)).toBe('任务预扣全额退回');
+
+  for (const locale of locales) {
+    const t = createTextTranslator(locale);
+    expect(billingTransactionDescription(preDeduct, t)).not.toContain('Pre-deduct for task');
+    expect(billingTransactionDescription(topUp, t)).toContain('172');
+  }
+});

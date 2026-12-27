@@ -42,7 +42,7 @@ func (h *ResultHandler) findTask(c *gin.Context) (*coremodel.Task, *gorm.DB) {
 	}
 	id := strings.TrimSpace(c.Param("id"))
 	var task coremodel.Task
-	if err := applyOrgScope(db, c, h.deps).Where("id = ? OR uuid = ?", id, id).First(&task).Error; err != nil {
+	if err := applyOrgScope(db, c, h.deps).Where("expires_at IS NULL OR expires_at > ?", time.Now()).Where("id = ? OR uuid = ?", id, id).First(&task).Error; err != nil {
 		response.ErrorNotFound(c, "task not found")
 		return nil, nil
 	}

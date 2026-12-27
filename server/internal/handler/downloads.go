@@ -14,9 +14,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/SchemaBio/Octopus/pkg/response"
 	"github.com/SchemaBio/ZhiJi/server/internal/model"
+	"github.com/SchemaBio/ZhiJi/server/internal/service"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -53,6 +55,7 @@ func (h *ResultHandler) LoadDownloads(c *gin.Context) *DownloadSource {
 		}
 		s.Artifacts[art.Kind] = data
 	}
+	filterBAM(s.Artifacts["igv"], service.BAMDeadline(task, h.deps.Config.Storage.BAMRetentionDays), time.Now())
 	return s
 }
 
@@ -112,7 +115,7 @@ func (s *DownloadSource) files() ([]downloadFile, []string) {
 				if i == 1 {
 					id += "-index"
 				}
-				add(downloadFile{ID: id, Name: id + "-" + filepath.Base(path), path: path, individualOnly: t.Format == "bam"})
+				add(downloadFile{ID: id, Name: id + "-" + filepath.Base(path), path: path, individualOnly: t.ID != "snv-vcf" || !strings.EqualFold(t.Format, "vcf")})
 			}
 		}
 	}
@@ -141,7 +144,7 @@ func RegisterDownloads(tasks *gin.RouterGroup, archive string, load func(*gin.Co
 				return
 			}
 		}
-		catalog := gin.H{"attempt_id": src.Attempt, "version": version, "zip_status": "idle", "files": files, "bams": []downloadFile{}, "missing": missing}
+		catalog := gin.H{"bam_expires_at": src.Artifacts["igv"]["bamExpiresAt"], "attempt_id": src.Attempt, "version": version, "zip_status": "idle", "files": files, "bams": []downloadFile{}, "missing": missing}
 		if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() {
 			item := downloadFile{ID: "zip", Name: "somatic-results.zip", path: path, Size: st.Size()}
 			catalog["zip_status"] = "ready"

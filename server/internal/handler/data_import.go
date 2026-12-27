@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	cm "github.com/SchemaBio/Octopus/pkg/coremodel"
 	"github.com/SchemaBio/Octopus/pkg/middleware"
@@ -93,7 +94,7 @@ func (h dataHandler) localImport(c *gin.Context) {
 	for i, f := range files {
 		file := spec.Files[i]
 		id := uuid.NewString()
-		a := cm.DataAsset{UUID: id, Provider: cm.UploadProviderLocal, Source: cm.DataAssetSourceLocalImport, Status: cm.FileStatusCompleted, StorageKey: uploadKey(id, file),
+		a := cm.DataAsset{UUID: id, ExpiresAt: service.RetentionDeadline(time.Now(), h.deps.Config.Storage.RetentionDays), Provider: cm.UploadProviderLocal, Source: cm.DataAssetSourceLocalImport, Status: cm.FileStatusCompleted, StorageKey: uploadKey(id, file),
 			FileName: file.FileName, ReadType: file.ReadType, FileSize: file.FileSize, CreatedBy: uid, InternalID: spec.InternalID}
 		if len(files) == 2 {
 			a.LocalImportPairID = &pair

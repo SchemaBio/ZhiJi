@@ -29,3 +29,4 @@ deploy/.generated/
 deploy/data/
 server/zhiji-server
 server/server
+web/public/demo-engine/

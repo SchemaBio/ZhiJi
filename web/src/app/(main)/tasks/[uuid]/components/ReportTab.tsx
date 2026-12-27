@@ -15,6 +15,7 @@ import { Tag } from '@/components/shared/Tag';
 import { AppModal } from '@/components/shared';
 import { CheckCircle2, FileText, Loader2 } from 'lucide-react';
 import { getRuntimeBackendFlavor } from '@/lib/runtime-config';
+import { ReportArchive } from './ReportArchive';
 import { RawResultDownloads } from './RawResultDownloads';
 import { ReferenceGenomeDownloads } from './ReferenceGenomeDownloads';
 import { reportsApi, saveDownload, type ReportTemplate } from '@/lib/reports';
@@ -98,6 +99,7 @@ export function ReportTab({ taskId }: ReportTabProps) {
       setLastDownloadedFile(download.filename);
       setSelectedTemplate('');
     } catch (error) {
+      if (error instanceof Error && "status" in error && Number(error.status) >= 400) delete requestIds.current[template.id];
       setErrorMessage(error instanceof Error ? errorText(error, t) : t("tasks.reportGenerationFailedRetryLater521edd", {p0: String(template.name)}));
       setErrorModalOpen(true);
     } finally {
@@ -163,6 +165,7 @@ export function ReportTab({ taskId }: ReportTabProps) {
 
       </div>
 
+      <ReportArchive key={taskId} taskId={taskId} revision={generationRetry} />
       <AppModal open={errorModalOpen} onOpenChange={setErrorModalOpen} title={t("tasks.reportGenerationFailed230636")} size="small" footer={<Button permission={null} variant="primary" onClick={() => setErrorModalOpen(false)}>{t("tasks.okf526c8")}</Button>}>
         <p role="alert" className="break-words text-sm text-danger-fg">{errorMessage}</p>
       </AppModal>

@@ -40,7 +40,7 @@ function formatTime(value: string, t: TextTranslator = chineseText): string {
 
 function formatCredits(value: number | null | undefined, t: TextTranslator = chineseText): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '--';
-  return value.toLocaleString(t.locale, { maximumFractionDigits: 2 });
+  return value.toLocaleString(t.locale, { maximumFractionDigits: 10 });
 }
 
 export default function BillingSettingsPage() {
@@ -133,14 +133,16 @@ export default function BillingSettingsPage() {
       width: 300,
       align: 'center',
     },
-    { id: 'description', header: t("settings.details26670d"), accessor: (row) => billingTransactionDescription(row, t), width: 260, align: 'center' },
+    { id: 'description', header: t("settings.details26670d"), accessor: (row) => billingTransactionDescription(row, t), width: 320, align: 'center' },
     { id: 'created_at', header: t("settings.occurredAt51f85a"), accessor: (row) => formatTime(row.created_at, t), width: 180, align: 'center' },
   ];
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const multiplier = config && config.credit_rate_multiplier * (config.workflow_multiplier ?? 1);
   const creditsPerMinute = config
-    ? config.credits_per_minute * config.credit_rate_multiplier
+    ? config.credits_per_minute * (multiplier ?? 1)
     : null;
+  const creditsPerMinute32C = creditsPerMinute !== null ? creditsPerMinute * 2 : null;
   const usableCredits = balance && config
     ? Math.max(0, balance.balance - config.min_balance)
     : null;
@@ -188,8 +190,12 @@ export default function BillingSettingsPage() {
 
         <section aria-label={t("settings.billingOverview5589cd")} className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           <MetricTile label={t("settings.currentCredits97193d")} value={formatCredits(balance?.balance, t)} icon={<Coins className="h-4 w-4" />} tone="success" />
-          <MetricTile label={t("settings.availableRuntime6381fd")} value={availableMinutes === null ? '--' : t("settings.minutes121a50", {p0: String(availableMinutes)})} icon={<Clock3 className="h-4 w-4" />} tone="info" />
-          <MetricTile label={t("admin.creditsPerMinute9ab621")} value={formatCredits(creditsPerMinute, t)} icon={<Gauge className="h-4 w-4" />} />
+          <MetricTile label={t("billing.availableRuntime16C")} value={availableMinutes === null ? '--' : t("settings.minutes121a50", {p0: String(availableMinutes)})} icon={<Clock3 className="h-4 w-4" />} tone="info" />
+          <MetricTile
+            label={t("billing.creditsPerMinuteCoreSpecs")}
+            value={creditsPerMinute === null ? '--' : `${formatCredits(creditsPerMinute, t)} / ${formatCredits(creditsPerMinute32C, t)}`}
+            icon={<Gauge className="h-4 w-4" />}
+          />
           <MetricTile label={t("settings.downloadRate17eab2")} value={config?.download_credits == null ? '--' : t("settings.creditsDownloadb1ee07", {p0: String(formatCredits(config.download_credits, t))})} icon={<CreditCard className="h-4 w-4" />} />
         </section>
 
@@ -238,12 +244,12 @@ export default function BillingSettingsPage() {
           </div>
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 lg:gap-0 lg:divide-x lg:divide-border-default">
             <div className="min-w-0 lg:pr-6">
-              <p className="text-xs text-fg-muted">{t("settings.baseRateeae98b")}</p>
+              <p className="text-xs text-fg-muted">{t("billing.baseRate16C")}</p>
               <p className="mt-2 text-lg font-semibold tabular-nums text-fg-default">{formatCredits(config?.credits_per_minute, t)} <span className="whitespace-nowrap text-xs font-normal text-fg-muted">{t("settings.creditsMinutedcbb84")}</span></p>
             </div>
             <div className="min-w-0 border-t border-border-default pt-5 lg:border-t-0 lg:px-6 lg:pt-0">
               <p className="text-xs text-fg-muted">{t("settings.billingMultiplier04bece")}</p>
-              <p className="mt-2 text-lg font-semibold tabular-nums text-fg-default">{formatCredits(config?.credit_rate_multiplier, t)}x</p>
+              <p className="mt-2 text-lg font-semibold tabular-nums text-fg-default">{formatCredits(multiplier, t)}x</p>
             </div>
             <div className="min-w-0 border-t border-border-default pt-5 lg:border-t-0 lg:pl-6 lg:pt-0">
               <p className="text-xs text-fg-muted">{t("settings.minimumRetainedCredits18c7ea")}</p>
@@ -257,10 +263,18 @@ export default function BillingSettingsPage() {
               <p>
                 {t("settings.creditsPerMinuteBaseCreditsPerMinuteba42eb")}{config && (
                   <span className="ml-2 tabular-nums text-fg-default">
-                    {t("settings.current21ddbc")}{formatCredits(config.credits_per_minute, t)} × {formatCredits(config.credit_rate_multiplier, t)} = {formatCredits(creditsPerMinute, t)} {t("settings.creditsMinutefd06c7")}</span>
+                    {t("settings.current21ddbc")}{formatCredits(config.credits_per_minute, t)} × {formatCredits(multiplier, t)} = {formatCredits(creditsPerMinute, t)} {t("settings.creditsMinutefd06c7")}</span>
                 )}
               </p>
-              <p>{t("settings.taskStartsAndRetriesReserveCreditsBasedecddd9")}</p>
+              {creditsPerMinute !== null && creditsPerMinute32C !== null && (
+                <p className="font-medium tabular-nums text-fg-default">
+                  {t("billing.coreTimeRates", { p0: formatCredits(creditsPerMinute, t), p1: formatCredits(creditsPerMinute32C, t) })}
+                </p>
+              )}
+              <p>{t("billing.coreTimeRule")}</p>
+              <p>{t("billing.coreTimeReservation")}</p>
+              <p>{t("billing.coreTimeMinimum")}</p>
+              <p>{t("billing.coreTimeExceptions")}</p>
               <p>{t("settings.timeBasedCloudBillingRunsFromSuccessful8b3bb0")}</p>
               <p>{t("settings.billingStartsWhenTheNodeStartsAnd410661")}</p>
               <p>{t("settings.resultsAndReportDownloadsCostcf694d")}{formatCredits(config?.download_credits, t)} {t("settings.creditsEach31033b")}</p>

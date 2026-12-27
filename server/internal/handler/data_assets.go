@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	cm "github.com/SchemaBio/Octopus/pkg/coremodel"
 	"github.com/SchemaBio/Octopus/pkg/response"
@@ -18,7 +19,7 @@ import (
 
 func (h dataHandler) config(c *gin.Context) {
 	response.Success(c, gin.H{
-		"provider": "local", "download_allowed": true, "retention_days": 0, "temporary": false,
+		"provider": "local", "download_allowed": true, "retention_days": h.deps.Config.Storage.RetentionDays, "temporary": false,
 		"local_import_directory": h.importDir(), "max_file_size_bytes": h.maxSize(),
 	})
 }
@@ -69,7 +70,7 @@ func (h dataHandler) get(c *gin.Context) {
 }
 
 func (h dataHandler) openAsset(a cm.DataAsset) (*os.File, error) {
-	if !filepath.IsLocal(a.StorageKey) || a.Status != cm.FileStatusCompleted {
+	if (a.ExpiresAt != nil && !a.ExpiresAt.After(time.Now())) || !filepath.IsLocal(a.StorageKey) || a.Status != cm.FileStatusCompleted {
 		return nil, errAssetConflict
 	}
 	f, err := os.OpenInRoot(h.root(), a.StorageKey)

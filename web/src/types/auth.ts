@@ -6,6 +6,7 @@ export interface LoginRequest {
   email: string;
   password: string;
   remember?: boolean;
+  activation_code?: string;
 }
 
 export interface LoginResponse {
