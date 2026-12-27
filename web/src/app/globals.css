@@ -878,16 +878,24 @@
     --yj-marked-row-hover: var(--yj-focused-row-hover);
     --yj-marked-row-selected: var(--yj-focused-row-selected);
   }
-  .variant-results-table tbody tr:has([data-result-mark][aria-pressed='true']) > td {
+  .variant-results-table tbody tr:has([data-result-mark][aria-pressed='true']) > :is(td, th) {
     background-color: var(--yj-marked-row-bg) !important;
   }
-  .variant-results-table tbody tr:has([data-result-mark][aria-pressed='true']):hover > td {
+  .variant-results-table tbody tr:has([data-result-mark][aria-pressed='true']):hover > :is(td, th) {
     background-color: var(--yj-marked-row-hover) !important;
   }
   /* UI kit emits the selection class even without checkbox selection enabled. */
-  .variant-results-table tbody tr:is([aria-selected='true'], [data-selected='true'], .bg-accent-subtle) > td,
-  .variant-results-table tbody tr:has([data-result-mark][aria-pressed='true']):is([aria-selected='true'], [data-selected='true'], .bg-accent-subtle) > td {
-    background-color: var(--yj-marked-row-selected, var(--color-accent-subtle)) !important;
+  .variant-results-table tbody tr:is([aria-selected='true'], [data-selected='true'], .bg-accent-subtle) > :is(td, th),
+  .variant-results-table tbody tr:has([data-result-mark][aria-pressed='true']):is([aria-selected='true'], [data-selected='true'], .bg-accent-subtle) > :is(td, th) {
+    background-color: var(--yj-marked-row-selected, var(--yj-selection-bg)) !important;
+    box-shadow: inset 0 1px var(--color-accent-emphasis), inset 0 -1px var(--color-accent-emphasis);
+  }
+  .variant-results-table tbody tr[aria-selected='true'] > :first-child {
+    box-shadow: inset 3px 0 var(--color-accent-emphasis), inset 0 1px var(--color-accent-emphasis), inset 0 -1px var(--color-accent-emphasis);
+  }
+  .variant-results-table tbody tr:focus-visible {
+    outline: 2px solid var(--color-accent-emphasis);
+    outline-offset: -2px;
   }
 }
 

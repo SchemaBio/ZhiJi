@@ -733,9 +733,9 @@ async function buildTableQuery(type: ResultQueryType, filterState: TableFilterSt
     whereExpr: filterState.somaticWhere };
 }
 
-async function getPage<T>(taskId: string, type: ResultQueryType, filterState: TableFilterState, mapper: (row: BackendRow) => T, signal?: AbortSignal): Promise<PaginatedResult<T>> {
+async function getPage<T>(taskId: string, type: ResultQueryType, filterState: TableFilterState, mapper: (row: BackendRow) => T, signal?: AbortSignal, locateRowId?: string): Promise<PaginatedResult<T>> {
   const query = await buildTableQuery(type, filterState);
-  const response: BackendPage<BackendRow> = await queryBrowserParquet(taskId,type,query,signal);
+  const response = await queryBrowserParquet(taskId, type, locateRowId ? { ...query, locate: { rowId: locateRowId } } : query, signal);
   if (!signal?.aborted) {
     tableSnapshots.set(`${taskId}/${type}`, { datasetVersion: response.version ?? '', attemptId: String(response.attemptId ?? response.items?.[0]?.attemptId ?? '') });
     for (const row of response.items ?? []) {
@@ -748,10 +748,12 @@ async function getPage<T>(taskId: string, type: ResultQueryType, filterState: Ta
       });
     }
   }
-  return normalizePage(response, filterState, mapper);
+  const page = normalizePage<BackendRow, T>(response, filterState, mapper);
+  if (locateRowId && response.offset != null) page.page = Math.floor(response.offset / filterState.pageSize) + 1;
+  return page;
 }
 
-export const getSNVIndels = (taskId: string, filterState: TableFilterState, signal?: AbortSignal) => getPage(taskId, 'snv-indel', filterState, mapSNV, signal);
+export const getSNVIndels = (taskId: string, filterState: TableFilterState, signal?: AbortSignal, locateRowId?: string) => getPage(taskId, 'snv-indel', filterState, mapSNV, signal, locateRowId);
 export const getCNVSegments = (taskId: string, filterState: TableFilterState, signal?: AbortSignal) => getPage(taskId, 'cnv-segment', filterState, mapCNVSegment, signal);
 export const getCNVExons = (taskId: string, filterState: TableFilterState, signal?: AbortSignal) => getPage(taskId, 'cnv-exon', filterState, mapCNVExon, signal);
 export const getSTRs = (taskId: string, filterState: TableFilterState, signal?: AbortSignal) => getPage(taskId, 'str', filterState, mapSTR, signal);
@@ -1081,6 +1083,7 @@ export async function queryOncologyParquetTable(
     search?: string;
     sortKey?: string;
     sortDirection?: 'asc' | 'desc';
+    locate?: import('@/lib/parquet-browser-sql').ResultTarget;
     whereExpr?: import('@/lib/somatic-filters/types').SomaticWhereNode;
   },
   signal?: AbortSignal,
@@ -1096,6 +1099,7 @@ export async function queryOncologyParquetTable(
       sort: sortCol,
       direction: opts.sortDirection,
       whereExpr: opts.whereExpr,
+      locate: opts.locate,
     },
     signal,
   );
@@ -1113,6 +1117,7 @@ export async function queryOncologyParquetTable(
   });
   return {
     rows,
+    offset: response.offset,
     total: response.total,
     unfilteredTotal: response.unfilteredTotal ?? response.rowCount,
     attemptId: response.attemptId,

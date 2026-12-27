@@ -45,7 +45,10 @@ export interface LocalFilter {
   value?: unknown;
 }
 
+export type ResultTarget = { rowId: string } | { eventId: string };
+
 export interface LocalQuery {
+  locate?: ResultTarget;
   offset: number;
   limit: number;
   search?: string;
@@ -281,4 +284,22 @@ export function buildLocalSelection(q: LocalQuery, raw: string[], table?: string
     order = `CASE WHEN ${focused} THEN 0 WHEN ${pinned} THEN 1 ELSE 2 END ASC, CASE WHEN ${pinned} AND ${manualPinned} THEN 0 ELSE 1 END ASC, CASE WHEN ${pinned} AND ${classification} IN ('Pathogenic','Likely_Pathogenic') THEN ${score} END DESC NULLS LAST, CASE WHEN ${pinned} THEN COALESCE(TRY_CAST(json_extract_string(a.baseline,'$.phenotypeMatch.score') AS DOUBLE),0) ELSE 0 END DESC, ${order}`;
   }
   return { where: where.length ? ' WHERE ' + where.join(' AND ') : '', order };
+}
+
+/** Use the exact same filters, review priority and ordinal tie-break as the grid. */
+export function buildRowLocationSQL(
+  target: ResultTarget,
+  selection: ReturnType<typeof buildLocalSelection>,
+  joined: string,
+  raw: string[],
+  table: string,
+) {
+  // Reciprocal fusions link to source event IDs rather than internal row IDs.
+  const event = 'eventId' in target && table === 'fusion' && raw.includes('id');
+  const field = event ? 'CAST(t."id" AS VARCHAR)' : 't.__row_id';
+  const value = 'rowId' in target ? target.rowId : target.eventId;
+  return `SELECT idx FROM (
+    SELECT ${field} AS target_id, row_number() OVER (ORDER BY ${selection.order}) - 1 AS idx
+    ${joined}${selection.where}
+  ) ranked WHERE target_id = ${literal(value)} ORDER BY idx LIMIT 1`;
 }

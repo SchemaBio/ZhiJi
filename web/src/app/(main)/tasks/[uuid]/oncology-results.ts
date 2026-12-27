@@ -129,6 +129,7 @@ export function oncologyColumnValue(row: OncologyResultRow, key: string): Oncolo
 }
 
 export interface OncologyResultTable {
+  offset?: number;
   rows: OncologyResultRow[];
   total?: number;
   unfilteredTotal?: number;

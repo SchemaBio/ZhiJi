@@ -26,6 +26,7 @@ import type { SNVIndel, TableFilterState, PaginatedResult, ACMGEvidenceEntry, AC
 import { DEFAULT_FILTER_STATE } from '../types';
 import { getSNVIndels, getOncologyResultTable, ACMG_CONFIG, getGeneLists, focusVariant, pinVariant, saveResultRowAdjustment, type GeneListOption } from '../result-api';
 import { IGVViewer, PositionLink } from './IGVViewer';
+import { useResultNavigation } from './ResultNavigation';
 import { VariantDetailPanel } from './VariantDetailPanel';
 import { formatPopulationFrequency, sourceAnnotation, transcriptLocation } from '../utils/snv-annotations';
 import { PinCheckbox, FocusCheckbox, PinColumnHeader, FocusColumnHeader } from './ReviewCheckboxes';
@@ -53,6 +54,7 @@ interface SNVIndelTabProps {
   permissions?: import('../types').ResultContext['permissions'];
   onNavigate?: (tab: 'snv-indel', row: string, locus: SNVResultLocus) => void;
   linkedVariantId?: string | null;
+  clearActiveRow?: () => void;
   referenceGenome?: string;
   family?: boolean;
   filterState?: TableFilterState;
@@ -67,6 +69,7 @@ export function SNVIndelTab({
   permissions,
   onNavigate,
   linkedVariantId,
+  clearActiveRow,
   referenceGenome,
   family,
   filterState: externalFilterState,
@@ -130,26 +133,29 @@ export function SNVIndelTab({
     setIgvState(prev => ({ ...prev, isOpen: false }));
   }, []);
 
-  // 点击行打开详情面板
+  const openedLink = React.useRef<string | null>(null);
+  const pendingIndex = React.useRef<number | null>(null);
+  const [missingLink, setMissingLink] = React.useState(false);
+  // The parent passes an inline callback. Keep it current without restarting queries.
+  const changeFilter = React.useRef(setFilterState);
+  React.useLayoutEffect(() => { changeFilter.current = setFilterState; }, [setFilterState]);
+  React.useEffect(() => {
+    openedLink.current = null;
+    setMissingLink(false);
+  }, [taskId, table, linkedVariantId]);
+
   const handleRowClick = React.useCallback((variant: SNVIndel) => {
+    pendingIndex.current = null;
+    setMissingLink(false);
     setSelectedVariant(variant);
     setDetailPanelOpen(true);
   }, []);
 
-  const openedLink = React.useRef<string | null>(null);
-  React.useEffect(() => { openedLink.current = null; }, [taskId, linkedVariantId]);
-  React.useEffect(() => {
-    if (!linkedVariantId || openedLink.current === linkedVariantId) return;
-    const variant = result?.data.find(row => row.id === linkedVariantId);
-    if (!variant) return;
-    openedLink.current = linkedVariantId;
-    handleRowClick(variant);
-  }, [handleRowClick, linkedVariantId, result, taskId]);
-
-  // 关闭详情面板
-  const handleCloseDetailPanel = React.useCallback(() => {
+  const handleCloseDetailPanel = () => {
+    pendingIndex.current = null;
     setDetailPanelOpen(false);
-  }, []);
+    if (linkedVariantId) clearActiveRow?.();
+  };
 
   // 处理置顶状态变更
   const handlePinChange = React.useCallback((id: string, checked: boolean, currentState: { pinned: boolean; focused: boolean }) => {
@@ -210,27 +216,45 @@ export function SNVIndelTab({
 
   // 加载数据
   React.useEffect(() => {
-		const controller = new AbortController();
+    const controller = new AbortController();
     async function loadData() {
       setLoading(true);
-		setRequestError(null);
-		try {
-			const effectiveState: TableFilterState = useSomaticEngine
-        ? { ...filterState, somaticWhere: compiledSomaticWhere }
-        : filterState;
-			const data = table === 'snv-indel'
-        ? await getSNVIndels(taskId, effectiveState, controller.signal)
-        : pageOncologyVariants(await getOncologyResultTable(taskId, table, controller.signal), filterState, selectedGeneList?.genes);
-			if (!controller.signal.aborted) setResult(data);
-		} catch (cause) {
-			if (!controller.signal.aborted) setRequestError(cause instanceof Error ? errorText(cause, t) : t("tasks.unableToLoadSnpIndelResultsbf689c"));
-		} finally {
-			if (!controller.signal.aborted) setLoading(false);
-		}
+      setRequestError(null);
+      try {
+        const effectiveState: TableFilterState = useSomaticEngine
+          ? { ...filterState, somaticWhere: compiledSomaticWhere }
+          : filterState;
+        const target = linkedVariantId && openedLink.current !== linkedVariantId ? linkedVariantId : undefined;
+        const data = table === 'snv-indel'
+          ? await getSNVIndels(taskId, effectiveState, controller.signal, target)
+          : pageOncologyVariants(await getOncologyResultTable(taskId, table, controller.signal), filterState, selectedGeneList?.genes, target);
+        if (controller.signal.aborted) return;
+        setResult(data);
+        const next = pendingIndex.current;
+        pendingIndex.current = null;
+        const match = target ? data.data.find(row => row.id === target)
+          : next != null ? data.data[next - (data.page - 1) * data.pageSize] : undefined;
+        if (target) {
+          openedLink.current = target;
+          setMissingLink(!match);
+          if (data.page !== filterState.page) changeFilter.current({ ...filterState, page: data.page });
+        }
+        if (match) handleRowClick(match);
+        else if (target || next != null) {
+          setSelectedVariant(null);
+          setDetailPanelOpen(false);
+        }
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        pendingIndex.current = null;
+        setRequestError(cause instanceof Error ? errorText(cause, t) : t("tasks.unableToLoadSnpIndelResultsbf689c"));
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
     }
-		void loadData();
-		return () => controller.abort();
-  }, [taskId, table, filterState, compiledSomaticWhere, useSomaticEngine, reloadToken, selectedGeneList]);
+    void loadData();
+    return () => controller.abort();
+  }, [taskId, table, filterState, compiledSomaticWhere, useSomaticEngine, reloadToken, selectedGeneList, linkedVariantId, handleRowClick]);
 
   // 处理搜索
   // 处理排序
@@ -588,11 +612,32 @@ export function SNVIndelTab({
     },
   ];
 
-  // 分页信息
+  // 筛选或换页后，详情只展示当前结果中可见的记录。
+  React.useEffect(() => {
+    if (result && selectedVariant && !result.data.some(row => row.id === selectedVariant.id)) {
+      setSelectedVariant(null);
+      setDetailPanelOpen(false);
+    }
+  }, [result, selectedVariant]);
+
+  const grid = useResultNavigation({
+    rows: sortedData,
+    offset: result ? (result.page - 1) * result.pageSize : 0,
+    total: result?.total ?? 0,
+    selectedId: selectedVariant?.id,
+    open: detailPanelOpen,
+    busy: loading,
+    select: handleRowClick,
+    close: handleCloseDetailPanel,
+    goToIndex(index) {
+      pendingIndex.current = index;
+      setFilterState({ ...filterState, page: Math.floor(index / filterState.pageSize) + 1 });
+    },
+  });
   const totalPages = result ? Math.ceil(result.total / result.pageSize) : 0;
 
   return (
-    <div data-density={tableView.density} className={`variant-tab-panel yj-interpretation-panel flex h-full min-h-0 flex-col overflow-hidden ${detailPanelOpen ? 'yj-has-inspector' : ''}`}>
+    <div ref={grid.root} onKeyDown={grid.onKeyDown} data-density={tableView.density} className={`variant-tab-panel yj-interpretation-panel flex h-full min-h-0 flex-col overflow-hidden ${detailPanelOpen ? 'yj-has-inspector' : ''}`}>
       <div className="yj-variant-toolbar">
       {useSomaticEngine && (
         <div className="mb-2">
@@ -673,6 +718,7 @@ export function SNVIndelTab({
       </div>
 
       {/* 数据表格 */}
+      {missingLink && <p role="status" className="px-3 py-2 text-sm text-fg-muted">{t('resultNavigation.missing')}</p>}
 		{operationError && <div role="alert" className="mb-3 rounded-lg border border-danger-emphasis bg-danger-subtle p-3 text-sm text-danger-fg">{operationError}</div>}
 		{requestError && !loading ? (
 			<div className="rounded-lg border border-danger-emphasis bg-danger-subtle p-4 text-sm text-danger-fg">{requestError}</div>
@@ -694,7 +740,7 @@ export function SNVIndelTab({
             sortColumn={filterState.sortColumn}
             sortDirection={filterState.sortDirection}
             onSortChange={handleSortChange}
-            selectedRows={new Set(detailPanelOpen && selectedVariant ? [selectedVariant.id] : [])}
+            selectedRows={new Set(selectedVariant ? [selectedVariant.id] : [])}
             onRowClick={handleRowClick}
           />
 
@@ -742,7 +788,8 @@ export function SNVIndelTab({
         referenceGenome={referenceGenome}
         variant={selectedVariant}
         isOpen={detailPanelOpen}
-        onClose={handleCloseDetailPanel}
+        onClose={grid.returnToRow}
+        navigation={grid.navigation}
         onUpdateClassification={selectedVariant?.hotspotTargetOnly ? undefined : handleUpdateClassification}
         onSaveInterpretation={selectedVariant?.hotspotTargetOnly ? undefined : handleSaveInterpretation}
         onSaveVersionedAssessment={selectedVariant?.hotspotTargetOnly ? undefined : handleSaveVersionedAssessment}

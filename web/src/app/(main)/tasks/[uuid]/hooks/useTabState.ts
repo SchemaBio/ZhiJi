@@ -15,6 +15,7 @@ const ALL_TABS: TabType[] = ['overview', 'snv-indel', 'cnv-segment', 'cnv-exon',
 interface UseTabStateReturn {
   activeTab: TabType;
   activeRow: string | null;
+  clearActiveRow: () => void;
   hasExplicitTab: boolean;
   setActiveTab: (tab: TabType, rowId?: string, locus?: SNVResultLocus) => void;
   getFilterState: (tab: ResultTableTab) => TableFilterState;
@@ -86,8 +87,20 @@ export function useTabState(uuid: string): UseTabStateReturn {
     if (!TABLE_TABS.includes(activeTab as ResultTableTab)) return;
     const tab = activeTab as ResultTableTab;
     const next = filtersFromURL(searchParams);
-    setTabStates(previous => ({ ...previous, [tab]: next }));
+    setTabStates(previous => {
+      const current = previous[tab];
+      const restored = { ...next, pageSize: current.pageSize, geneListId: current.geneListId, geneListRevision: current.geneListRevision };
+      if (JSON.stringify(current) === JSON.stringify(restored)) return previous;
+      return { ...previous, [tab]: restored };
+    });
   }, [activeTab, searchParams]);
+
+  const clearActiveRow = React.useCallback(() => {
+    if (!activeRow) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('row');
+    router.replace(`/tasks/${encodeURIComponent(uuid)}?${params.toString()}`, { scroll: false });
+  }, [activeRow, router, searchParams, uuid]);
 
   const setActiveTab = React.useCallback((tab: TabType, rowId?: string, locus?: SNVResultLocus) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -110,9 +123,10 @@ export function useTabState(uuid: string): UseTabStateReturn {
     setTabStates(previous => ({ ...previous, [tab]: state }));
     if (tab !== activeTab) return;
     const params = new URLSearchParams(searchParams.toString());
+    params.delete('row');
     writeFilterParams(params, state);
     router.replace(`/tasks/${encodeURIComponent(uuid)}?${params.toString()}`, { scroll: false });
   }, [activeTab, router, searchParams, uuid]);
 
-  return { activeTab, activeRow, hasExplicitTab: validTab, setActiveTab, getFilterState, setFilterState };
+  return { activeTab, activeRow, clearActiveRow, hasExplicitTab: validTab, setActiveTab, getFilterState, setFilterState };
 }

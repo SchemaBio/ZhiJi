@@ -40,7 +40,7 @@ beforeEach(()=>{
  vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,status:200,headers:{get:()=>null},arrayBuffer:async()=>new Uint8Array([1]).buffer}));
  mocks.query.mockResolvedValue(undefined);
  mocks.send.mockImplementation(async(sql:string)=>{
-  const rows=sql.startsWith('DESCRIBE ')?[{column_name:'Gene'}]:sql.startsWith('SELECT count')?[{n:2}]:[
+  const rows=sql.startsWith('SELECT idx FROM')?[{idx:BigInt(21)}]:sql.startsWith('DESCRIBE ')?[{column_name:'Gene'}]:sql.startsWith('SELECT count')?[{n:2}]:[
    {Gene:'BRCA1',__row_id:'row-1',file_row_number:0,__version:3,__acmg:null,__adjustments:JSON.stringify({focused:true,pinned:false,interpretation:'已保存的解读',acmgOverride:'VUS'})},
    {Gene:'SCN1A',__row_id:'row-2',file_row_number:1,__version:0,__acmg:null,__adjustments:null},
   ];
@@ -225,4 +225,17 @@ it('preserves immutable identity from browser rows through mapped details into b
    expect(input.variant).toMatchObject({id:`row-${index+1}`,rowOrdinal:index,attemptId:dataset.dataset.executionAttemptId,datasetVersion:dataset.dataset.dataVersion});
   }
  }
+});
+
+it('locates a row within the filtered ordering and reads the corresponding page', async () => {
+  const pending = getSNVIndels('locate-task', { ...DEFAULT_FILTER_STATE, searchQuery: 'BRCA' }, undefined, "row'2");
+  await vi.waitFor(() => expect(assessmentStatus('locate-task')?.state).toBe('checking'));
+  cancelAssessment('locate-task');
+  expect((await pending).page).toBe(2);
+  const statements = mocks.send.mock.calls.map(([sql]) => String(sql));
+  const rank = statements.find(sql => sql.startsWith('SELECT idx FROM'));
+  expect(rank).toContain("target_id = 'row''2'");
+  expect(rank).toContain('row_number() OVER (ORDER BY');
+  expect(rank).toContain('BRCA');
+  expect(statements.some(sql => sql.endsWith('LIMIT 20 OFFSET 20'))).toBe(true);
 });

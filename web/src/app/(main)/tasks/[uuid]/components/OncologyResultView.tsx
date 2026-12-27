@@ -21,6 +21,8 @@ import {
 } from '../oncology-results';
 import type { ResultContext, TabConfig } from '../types';
 import { FocusCheckbox, FocusColumnHeader, PinCheckbox, PinColumnHeader } from './ReviewCheckboxes';
+import type { ResultTarget } from '@/lib/parquet-browser-sql';
+import { useResultNavigation } from './ResultNavigation';
 import { OncologyResultInspector } from './OncologyResultInspector';
 import { CopyTableButton } from './CopyTableButton';
 import { SomaticFilterToolbar } from './SomaticFilterToolbar';
@@ -42,10 +44,16 @@ type Props = {
   somaticMode?: SomaticAnalysisMode;
   parquetTables?: string[];
   activeRow: string | null;
+  clearActiveRow?: () => void;
   tabs: TabConfig[];
   permissions?: ResultContext['permissions'];
   onNavigate: (tab: OncologyTab, rowId?: string, locus?: SNVResultLocus) => void;
 };
+
+function matchesTarget(row: OncologyResultRow, target: ResultTarget) {
+  return 'rowId' in target ? row.id === target.rowId
+    : row.details?.eventId === target.eventId || row.id === target.eventId;
+}
 
 function valueTone(key: string, value: OncologyValue | undefined) {
   const str = typeof value === 'string' ? value : '';
@@ -99,6 +107,7 @@ export function OncologyResultView({
   somaticMode = 'pair',
   parquetTables,
   activeRow,
+  clearActiveRow,
   tabs,
   permissions,
   onNavigate,
@@ -116,7 +125,8 @@ export function OncologyResultView({
   const view = useTableView(optionalColumns);
   const state = summary?.state ?? 'unavailable';
 
-  const isParquetBacked = oncologyParquetTables.has(tab) && Boolean(parquetTables?.includes(tab));
+  const [fallback, setFallback] = useState(false);
+  const isParquetBacked = !fallback && oncologyParquetTables.has(tab) && Boolean(parquetTables?.includes(tab));
   const [somaticFilter, setSomaticFilter] = useState<SomaticFilterState | null>(() =>
     oncologyParquetTables.has(tab)
       ? createSomaticFilterPreset(tab as SomaticFilterTable, somaticMode, 'strict_default')
@@ -156,7 +166,16 @@ export function OncologyResultView({
   const [filter, setFilter] = useState<{ key: string; value: string } | null>(null);
   const [sort, setSort] = useState<{ key: string; direction: 1 | -1 } | null>(null);
   const [page, setPage] = useState(0);
-  const [selection, setSelection] = useState<string | null | undefined>(undefined);
+  const [selection, setSelection] = useState<string>();
+  const [open, setOpen] = useState(false);
+  const [loadedPage, setLoadedPage] = useState(0);
+  const [missing, setMissing] = useState(false);
+  const target = useRef<ResultTarget | null>(null);
+  const pendingIndex = useRef<number | null>(null);
+  useEffect(() => {
+    target.current = activeRow ? { rowId: activeRow } : null;
+    setMissing(false);
+  }, [activeRow]);
   const pageSize = 50;
 
   useEffect(() => {
@@ -164,77 +183,75 @@ export function OncologyResultView({
     return () => window.clearTimeout(timer);
   }, [query]);
 
+  const remoteQuery = useMemo(() => isParquetBacked ? {
+    page, pageSize,
+    search: debouncedQuery.trim() || undefined,
+    sortKey: sort?.key,
+    sortDirection: sort ? (sort.direction === 1 ? 'asc' as const : 'desc' as const) : undefined,
+    whereExpr: compiledWhere,
+  } : null, [isParquetBacked, page, debouncedQuery, sort, compiledWhere]);
+  const remoteRow = isParquetBacked ? activeRow : null;
+
+  function select(row: OncologyResultRow) {
+    target.current = null;
+    pendingIndex.current = null;
+    setMissing(false);
+    setSelection(row.id);
+    setOpen(true);
+  }
+
   useEffect(() => {
     if (state !== 'ready') return;
     const controller = new AbortController();
+    const { signal } = controller;
     setFailed(false);
     setErrorDetail(null);
     setLoading(true);
-
-    if (isParquetBacked) {
-      queryOncologyParquetTable(
-        taskId,
-        tab as 'cnv-gene' | 'cnv-exon' | 'cnv-chrom' | 'fusion',
-        {
-          page,
-          pageSize,
-          search: debouncedQuery.trim() || undefined,
-          sortKey: sort?.key,
-          sortDirection: sort ? (sort.direction === 1 ? 'asc' : 'desc') : undefined,
-          whereExpr: compiledWhere,
-        },
-        controller.signal,
-      )
-        .then(table => {
-          if (!controller.signal.aborted) {
-            setResult(table.rows);
-            setTotalCount(table.total ?? table.rows.length);
-            setUnfilteredCount(table.unfilteredTotal);
-            setLoading(false);
+    async function load() {
+      try {
+        const locate = target.current;
+        const table = remoteQuery
+          ? await queryOncologyParquetTable(
+              taskId, tab as 'cnv-gene' | 'cnv-exon' | 'cnv-chrom' | 'fusion',
+              { ...remoteQuery, locate: locate ?? undefined }, signal,
+            )
+          : await getOncologyResultTable(taskId, tab, signal);
+        if (signal.aborted) return;
+        setResult(table.rows);
+        setTotalCount(table.total ?? table.rows.length);
+        setUnfilteredCount(table.unfilteredTotal ?? table.rows.length);
+        if (remoteQuery) {
+          const resolved = table.offset == null ? remoteQuery.page : Math.floor(table.offset / pageSize);
+          setLoadedPage(resolved);
+          setPage(resolved);
+          if (locate && locate === target.current) {
+            const found = table.rows.find(row => matchesTarget(row, locate));
+            target.current = null;
+            if (found) select(found);
+            else setMissing(true);
+          } else if (pendingIndex.current !== null) {
+            const found = table.rows[pendingIndex.current - resolved * pageSize];
+            pendingIndex.current = null;
+            if (found) select(found);
           }
-        })
-        .catch(parquetErr => {
-          if (!controller.signal.aborted) {
-            console.error('[OncologyResultView] Browser Parquet query failed for', tab, parquetErr);
-            // Fallback to JSON table if browser Parquet fails
-            getOncologyResultTable(taskId, tab, controller.signal)
-              .then(table => {
-                if (!controller.signal.aborted) {
-                  setResult(table.rows);
-                  setTotalCount(table.total ?? table.rows.length);
-                  setUnfilteredCount(table.unfilteredTotal ?? table.rows.length);
-                  setLoading(false);
-                }
-              })
-              .catch(() => {
-                if (!controller.signal.aborted) {
-                  setErrorDetail(parquetErr instanceof Error ? parquetErr.message : String(parquetErr));
-                  setFailed(true);
-                  setLoading(false);
-                }
-              });
-          }
-        });
-    } else {
-      getOncologyResultTable(taskId, tab, controller.signal)
-        .then(table => {
-          if (!controller.signal.aborted) {
-            setResult(table.rows);
-            setTotalCount(table.rows.length);
-            setUnfilteredCount(table.rows.length);
-            setLoading(false);
-          }
-        })
-        .catch(err => {
-          if (!controller.signal.aborted) {
-            setErrorDetail(err instanceof Error ? err.message : String(err));
-            setFailed(true);
-            setLoading(false);
-          }
-        });
+        }
+      } catch (err) {
+        if (signal.aborted) return;
+        if (remoteQuery) {
+          console.error('[OncologyResultView] Browser Parquet query failed for', tab, err);
+          setFallback(true);
+          return;
+        }
+        pendingIndex.current = null;
+        setErrorDetail(err instanceof Error ? err.message : String(err));
+        setFailed(true);
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
     }
+    void load();
     return () => controller.abort();
-  }, [state, taskId, tab, retry, isParquetBacked, page, debouncedQuery, sort, compiledWhere]);
+  }, [state, taskId, tab, retry, remoteQuery, remoteRow]);
 
   const label = (key: string) => t('oncologyResults.' + key);
   const display = (value: OncologyValue | undefined) => {
@@ -285,28 +302,76 @@ export function OncologyResultView({
 
   const effectiveTotal = isParquetBacked ? totalCount : matches.length;
   const lastPage = Math.max(0, Math.ceil(effectiveTotal / pageSize) - 1);
-  const current = Math.min(page, lastPage);
+  const current = Math.min(isParquetBacked ? loadedPage : page, lastPage);
   const pageRows = isParquetBacked ? rows : matches.slice(current * pageSize, (current + 1) * pageSize);
-  const selected = rows.find(row => row.id === (selection === undefined ? activeRow : selection));
+  const highlighted = pageRows.find(row => row.id === selection);
+  const selected = open ? highlighted : undefined;
+
+  useEffect(() => {
+    if (isParquetBacked || !result || !target.current) return;
+    const locate = target.current;
+    target.current = null;
+    const index = matches.findIndex(row => matchesTarget(row, locate));
+    if (index < 0) setMissing(true);
+    else {
+      setPage(Math.floor(index / pageSize));
+      select(matches[index]);
+    }
+  }, [isParquetBacked, result, matches, activeRow]);
+
+  useEffect(() => {
+    if (selection && !highlighted && !loading) {
+      setSelection(undefined);
+      setOpen(false);
+    }
+  }, [selection, highlighted, loading]);
   const title = label(config.label);
   const linked = (row: OncologyResultRow) => row.related?.filter(link => tabs.some(item => item.id === link.tab)) ?? [];
   const openRelated = (link: NonNullable<OncologyResultRow['related']>[number]) =>
     onNavigate(link.tab, link.id, link.tab === 'snv-indel' ? link.locus : undefined);
-  const resetPage = () => setPage(0);
-  const close = () => {
-    if (activeRow) onNavigate(tab);
-    else setSelection(null);
+  const resetPage = () => {
+    pendingIndex.current = null;
+    setMissing(false);
+    setPage(0);
   };
-
-  const handleJumpReciprocal = (reciprocalEventId: string) => {
-    const found = rows.find(r => r.details?.eventId === reciprocalEventId || r.id === reciprocalEventId);
-    if (found) {
-      setSelection(found.id);
-    } else {
-      setQuery(reciprocalEventId);
-      resetPage();
+  const close = () => {
+    target.current = null;
+    pendingIndex.current = null;
+    setOpen(false);
+    setMissing(false);
+    if (activeRow) {
+      if (clearActiveRow) clearActiveRow();
+      else onNavigate(tab);
     }
   };
+
+  function locateRow(locate: ResultTarget) {
+    const index = matches.findIndex(row => matchesTarget(row, locate));
+    if (index >= 0) {
+      if (!isParquetBacked) setPage(Math.floor(index / pageSize));
+      select(matches[index]);
+    } else if (isParquetBacked) {
+      target.current = locate;
+      setRetry(value => value + 1);
+    } else setMissing(true);
+  }
+  const handleJumpReciprocal = (eventId: string) => locateRow({ eventId });
+
+  const grid = useResultNavigation({
+    rows: pageRows,
+    offset: current * pageSize,
+    total: effectiveTotal,
+    selectedId: selection,
+    open,
+    busy: loading,
+    select,
+    close,
+    goToIndex(index) {
+      if (isParquetBacked) pendingIndex.current = index;
+      else select(matches[index]);
+      setPage(Math.floor(index / pageSize));
+    },
+  });
 
   async function setMark(rowId: string, mark: 'focused' | 'pinned', value: boolean) {
     if (pendingRows.current.has(rowId)) return;
@@ -354,6 +419,7 @@ export function OncologyResultView({
         />
       )}
 
+      {missing && !selected && <p role="status" className="text-sm text-fg-muted">{t('resultNavigation.missing')}</p>}
       {markError && (
         <p role="alert" className="text-sm text-danger-fg">
           {markError}
@@ -372,6 +438,7 @@ export function OncologyResultView({
             className="mt-2 text-accent-fg hover:underline"
             onClick={() => {
               setFailed(false);
+              setFallback(false);
               setRetry(value => value + 1);
             }}
           >
@@ -392,7 +459,7 @@ export function OncologyResultView({
                   <button
                     key={row.id}
                     type="button"
-                    onClick={() => setSelection(row.id)}
+                    onClick={() => locateRow({ rowId: row.id })}
                     className="rounded-lg border border-border-default bg-canvas-default px-3 py-2 text-left hover:bg-canvas-subtle"
                   >
                     <span className="block text-xs text-fg-muted">{display(row.values.metric)}</span>
@@ -406,7 +473,7 @@ export function OncologyResultView({
                 ))}
             </div>
           )}
-          <div className={'relative flex min-h-0 flex-1 gap-3 ' + (selected ? 'yj-has-inspector' : '')}>
+          <div ref={grid.root} onKeyDown={grid.onKeyDown} className={'relative flex min-h-0 flex-1 gap-3 ' + (selected ? 'yj-has-inspector' : '')}>
             <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border-default bg-canvas-default">
               <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-default px-3 py-2">
                 <input
@@ -456,7 +523,7 @@ export function OncologyResultView({
                   {label('count')} {effectiveTotal.toLocaleString(t.locale)}
                 </span>
               </div>
-              <div className="min-h-0 flex-1 overflow-auto">
+              <div className="variant-results-table min-h-0 flex-1 overflow-auto">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead className="sticky top-0 bg-canvas-subtle text-xs text-fg-muted">
                     <tr>
@@ -494,13 +561,15 @@ export function OncologyResultView({
                     {pageRows.map(row => (
                       <tr
                         key={row.id}
+                        data-row-id={row.id}
+                        aria-selected={selection === row.id}
                         onClick={event => {
                           if (event.target instanceof Element && !event.target.closest('button, a, input, select'))
-                            setSelection(row.id);
+                            select(row);
                         }}
                         className={
                           'cursor-pointer border-t border-border-default ' +
-                          (selected?.id === row.id ? 'bg-accent-subtle' : 'hover:bg-canvas-subtle')
+                          (selection === row.id ? 'bg-accent-subtle' : 'hover:bg-canvas-subtle')
                         }
                       >
                         {showReviewMarks && (
@@ -530,7 +599,7 @@ export function OncologyResultView({
                                 <button
                                   type="button"
                                   aria-expanded={selected?.id === row.id}
-                                  onClick={() => setSelection(row.id)}
+                                  onClick={() => select(row)}
                                   className="inline-flex items-center gap-1 whitespace-nowrap text-left text-accent-fg hover:underline"
                                 >
                                   {text}
@@ -618,7 +687,8 @@ export function OncologyResultView({
             </div>
             {selected && (
               <OncologyResultInspector
-                key={selected.id}
+                navigation={grid.navigation}
+                missingTarget={missing}
                 taskId={taskId}
                 tab={tab}
                 row={selected}
@@ -626,7 +696,7 @@ export function OncologyResultView({
                 related={linked(selected)}
                 onNavigate={openRelated}
                 onJumpReciprocal={tab === 'fusion' ? handleJumpReciprocal : undefined}
-                onClose={close}
+                onClose={grid.returnToRow}
                 historyRevision={historyRevision}
               />
             )}

@@ -332,3 +332,17 @@ it('shows AD-derived VAF in the detail panel and identifies its source', () => {
   expect(screen.getByText('43.4%')).toBeVisible();
   expect(screen.getByText(/原始 VAF 缺失，按 AD/)).toBeVisible();
 });
+
+it('keeps unsaved interpretation drafts separate when comparing variants', async () => {
+  const props = { taskId: 'task', isOpen: true, onClose: vi.fn(), onSaveInterpretation: vi.fn() };
+  const view = render(<VariantDetailPanel {...props} variant={variant('A')} />);
+  fireEvent.click(screen.getByRole('tab', { name: '人工解读' }));
+  const editor = () => screen.getByPlaceholderText('请输入您对该变异的解读分析...');
+  fireEvent.change(editor(), { target: { value: 'draft A' } });
+  view.rerender(<VariantDetailPanel {...props} variant={variant('B')} />);
+  expect(editor()).toHaveValue('');
+  fireEvent.change(editor(), { target: { value: 'draft B' } });
+  view.rerender(<VariantDetailPanel {...props} variant={variant('A')} />);
+  await waitFor(() => expect(editor()).toHaveValue('draft A'));
+  expect(props.onSaveInterpretation).not.toHaveBeenCalled();
+});

@@ -11,19 +11,21 @@ const columns = ['Gene', 'Chromosome', 'Position', 'VAF', 'Depth', 'GnomAD_AF', 
 const oncologySNVRows = new Map<string, SNVIndel[]>();
 export function getPreviewSNVRows(taskId: string) {
   const fixture = findPreviewTaskFixture(taskId);
-  if (!fixture) return rows;
+  if (!fixture || new URLSearchParams(location.search).get('previewRows') === 'large') return rows;
   if (!oncologySNVRows.has(taskId)) oncologySNVRows.set(taskId, previewSNVRows(fixture));
   const variants = oncologySNVRows.get(taskId)!;
   for (const variant of variants) variant.focused = readPreviewMark(taskId, 'snv-indel', variant.id, 'focused');
   return variants;
 }
-export const getSNVIndels = async (taskId: string, state: any) => {
+export const getSNVIndels = async (taskId: string, state: any, _signal?: AbortSignal, locateRowId?: string) => {
   let filtered = getPreviewSNVRows(taskId).filter(row => !state.searchQuery ||
     [row.gene, row.chromosome + ':' + row.position, row.hgvsc, row.hgvsp].some(value => value.toLowerCase().includes(state.searchQuery.toLowerCase())));
   if (state.filters.acmgClassification) filtered = filtered.filter(row => row.acmgClassification === state.filters.acmgClassification);
   for (const filter of state.columnFilters || []) filtered = filtered.filter(row => { const value = row.annotationValues?.[filter.column] ?? row[filter.column]; return filter.operator === 'equals' ? String(value).replace(/^chr/i, '') === String(filter.value).replace(/^chr/i, '') : filter.operator === 'contains' ? String(value).includes(filter.value) : filter.operator === 'lte' ? Number(value) <= Number(filter.value) : true; });
   if (state.sortColumn) filtered.sort((a, b) => String(a[state.sortColumn] ?? '').localeCompare(String(b[state.sortColumn] ?? ''), undefined, { numeric: true }) * (state.sortDirection === 'desc' ? -1 : 1));
-  return { data: filtered.slice((state.page - 1) * state.pageSize, state.page * state.pageSize), total: filtered.length, page: state.page, pageSize: state.pageSize, columns, columnTypes: { Gene: 'text', Position: 'number', VAF: 'number', Depth: 'number', GnomAD_AF: 'number' } };
+  const index = locateRowId ? filtered.findIndex(row => row.id === locateRowId) : -1;
+  const page = index < 0 ? state.page : Math.floor(index / state.pageSize) + 1;
+  return { data: filtered.slice((page - 1) * state.pageSize, page * state.pageSize), total: filtered.length, page, pageSize: state.pageSize, columns, columnTypes: { Gene: 'text', Position: 'number', VAF: 'number', Depth: 'number', GnomAD_AF: 'number' } };
 };
 export const getGeneLists = async () => [];
 type PreviewReviewTable = OncologyResultTab | 'snv-indel';

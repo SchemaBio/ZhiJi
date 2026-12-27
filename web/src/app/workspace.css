@@ -225,7 +225,7 @@
 .yj-inspector-tabs button[aria-selected='true'] { color: var(--color-accent-fg); border-color: var(--color-accent-emphasis); font-weight: 600; }
 .yj-inspector-content { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
 .yj-inspector-content > .bg-canvas-subtle { background: transparent; padding: 0; border-radius: 0; }
-.yj-inspector-summary { padding: 12px 16px; border-bottom: 1px solid var(--yj-border-subtle); font-size: 12px; color: var(--yj-text-muted); overflow-wrap: anywhere; }
+.yj-inspector-summary { flex-shrink: 0; max-height: 20vh; overflow-y: auto; padding: 8px 16px; border-bottom: 1px solid var(--yj-border-subtle); font-size: 12px; color: var(--yj-text-muted); overflow-wrap: anywhere; }
 .yj-assessment-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0; font-size: 12px; }
 .yj-assessment-status .yj-status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent-fg); }
 .yj-assessment-status[data-state='error'] .yj-status-dot { background: var(--color-danger-fg); }
@@ -247,8 +247,8 @@
 .yj-interpretation-panel[data-density='compact'] .variant-results-table td > [data-hover-hint]:not(.yj-significance-badge):not(.yj-iscn-full) { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .variant-results-table .yj-iscn-full { max-width: none; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 @media (min-width: 1440px) {
-  .yj-has-inspector { padding-right: 436px; }
-  .yj-has-inspector > .yj-inspector { position: absolute; width: 420px; z-index: 10; box-shadow: none; }
+  .yj-has-inspector { --inspector-width: clamp(420px, 30vw, 540px); padding-right: calc(var(--inspector-width) + 16px); }
+  .yj-has-inspector > .yj-inspector { position: absolute; width: var(--inspector-width); z-index: 10; box-shadow: none; }
 }
 @media (max-width: 767px) {
   .yj-variant-nav { padding-inline: 6px 0; }

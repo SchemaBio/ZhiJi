@@ -3986,6 +3986,13 @@
     "fingerprintTitle": "Huella de muestra (24-SNP)",
     "fingerprintHash": "Hash de huella"
   },
+  "resultNavigation": {
+    "previous": "Resultado anterior",
+    "next": "Resultado siguiente",
+    "position": "{current} de {total}",
+    "locate": "Ubicar fila",
+    "missing": "No se encontró la fila en estos resultados. Revisa los filtros."
+  },
   "somaticFilter": {
     "affectedFractionMin": "Fracción afectada ≥",
     "twoExonDeletionMax": "Deleción de 2 exones ≤",

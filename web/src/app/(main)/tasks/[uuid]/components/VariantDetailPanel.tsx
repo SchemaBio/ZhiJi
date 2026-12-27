@@ -25,8 +25,10 @@ import { AIAssistanceAction, AIResultCard } from '@/components/shared/AIAssistan
 import type { AIAssistanceResult } from '@/lib/ai-assistance';
 import { aiVariantContext } from '../utils/ai-context';
 import { VariantAssessmentOverview, type AdoptedSource } from './VariantAssessmentOverview';
+import { ResultNavigation, type ResultNavigationProps } from './ResultNavigation';
 
 interface VariantDetailPanelProps {
+  navigation?: ResultNavigationProps;
   taskId: string;
   table?: 'snv-indel' | 'germline' | 'hotspot';
   onNavigate?: (tab: 'snv-indel', row: string, locus: SNVResultLocus) => void;
@@ -341,7 +343,7 @@ function ACMGPointsEditor({
   );
 }
 
-export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, referenceGenome, variant, isOpen, onClose, onUpdateClassification, onSaveInterpretation, onSaveVersionedAssessment }: VariantDetailPanelProps) {
+export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, referenceGenome, variant, isOpen, onClose, navigation, onUpdateClassification, onSaveInterpretation, onSaveVersionedAssessment }: VariantDetailPanelProps) {
   const t = useText();
   const [section, setSection] = React.useState<InspectorSection>('overview');
   const [aiResult, setAIResult] = React.useState<AIAssistanceResult>();
@@ -354,15 +356,24 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
   const [localSource, setLocalSource] = React.useState<SNVIndel['acmgAssessmentSource']>();
   const [localAdoptedACMG, setLocalAdoptedACMG] = React.useState<SNVIndel['adoptedACMG'] | null>(null);
   const [interpretation, setInterpretation] = React.useState('');
+  const drafts = React.useRef(new Map<string, string>());
+  React.useLayoutEffect(() => { drafts.current.clear(); }, [taskId, table]);
   const [versionBusy, setVersionBusy] = React.useState(false);
   const [interpretationSaving, setInterpretationSaving] = React.useState(false);
   const [interpretationError, setInterpretationError] = React.useState('');
   const [adjustmentHistory, setAdjustmentHistory] = React.useState<ResultRowAdjustmentEvent[]>([]);
   const readOnly = useInterpretationReadOnly();
 
+  const content = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+  }, [section, variant?.id]);
+
   // 当 variant 变化时重置状态
-  React.useEffect(() => {
-    setSection('overview');
+  React.useLayoutEffect(() => {
+    // Keep the same comparison view while stepping through results. Editors
+    // with per-record assessment state always start from the overview.
+    setSection(current => current === 'ai' || current === 'acmg' ? 'overview' : current);
     setAIError('');
     setAIResult(typeof variant?.acmgAIResult === 'object' && variant.acmgAIResult !== null ? variant.acmgAIResult : undefined);
     setLocalClassification(null);
@@ -370,20 +381,21 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
     setLocalEvidence(null);
     setLocalSource(undefined);
     setLocalAdoptedACMG(null);
-    setInterpretation(variant?.interpretation ?? '');
+    setInterpretation((variant && drafts.current.get(variant.id)) ?? variant?.interpretation ?? '');
     setVersionBusy(false);
     setInterpretationError('');
     setInterpretationSaving(false);
   }, [taskId, table, variant?.id]);
 
   React.useEffect(() => {
-    if (!variant) { setAdjustmentHistory([]); return; }
+    setAdjustmentHistory([]);
+    if (!variant || !isOpen) return;
     const controller = new AbortController();
     void getResultRowAdjustmentHistory(taskId, table, variant.id, controller.signal)
-      .then(setAdjustmentHistory)
+      .then(history => { if (!controller.signal.aborted) setAdjustmentHistory(history); })
       .catch(() => { if (!controller.signal.aborted) setAdjustmentHistory([]); });
     return () => controller.abort();
-  }, [taskId, table, variant?.id]);
+  }, [taskId, table, variant?.id, isOpen]);
 
   if (!isOpen || !variant) return null;
 
@@ -498,6 +510,7 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
     setInterpretationError('');
     try {
       await onSaveInterpretation(variant, interpretation, '');
+      if (drafts.current.get(variant.id) === interpretation) drafts.current.delete(variant.id);
       if (selectedRef.current !== variant.id) return;
       try {
         const history = await getResultRowAdjustmentHistory(taskId, table, variant.id);
@@ -516,7 +529,7 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
     <>
       <WorkspaceInspector label={t("tasks.variantDetails7ca440")} onClose={onClose}>
         {/* 头部 */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-canvas-subtle">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-default bg-canvas-subtle px-4 py-2">
           <div className="flex items-center gap-3">
             <h3 className="text-base font-medium text-fg-default">{t("tasks.variantDetails7ca440")}</h3>
             {activeConfig ? (
@@ -536,13 +549,26 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
           />
         </div>
 
-        <div className="yj-inspector-summary">
-          <strong className="text-fg-default">{variant.gene || t("tasks.geneNotProvidedac7186")}</strong>{variant.position > 0 && <> · {variant.chromosome}:{variant.position}</>}<br />
-          {!variant.hotspotTargetOnly && <>{variant.ref} → {variant.alt} · {variant.automaticAcmg?.classificationBasis && variant.automaticAcmg.classificationBasis !== 'acmg_evidence' ? t("tasks.quickAssessmentAwaitingManualReview573655") : t("tasks.automaticAssessmentPointsce3c65", {p0: String(variant.automaticAcmg?.score ?? '—')})}</>}
+        {navigation && <ResultNavigation {...navigation} busy={navigation.busy || versionBusy || interpretationSaving} />}
+        <div key={variant.id} className="yj-inspector-summary space-y-1">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <strong className="text-sm text-fg-default">{variant.gene || t("tasks.geneNotProvidedac7186")}</strong>
+            {variant.position > 0 && <span className="font-mono text-fg-default">{variant.chromosome}:{variant.position}</span>}
+            {!variant.hotspotTargetOnly && <span className="font-mono">{variant.ref} → {variant.alt}</span>}
+          </div>
+          {!variant.hotspotTargetOnly && <>
+            <div className="flex flex-wrap gap-x-2 font-mono text-fg-default">
+              {variant.hgvsc && variant.hgvsc !== '.' && <span>{variant.hgvsc}</span>}
+              {variant.hgvsp && variant.hgvsp !== '.' && <span>{variant.hgvsp}</span>}
+            </div>
+            <p>{variant.automaticAcmg?.classificationBasis && variant.automaticAcmg.classificationBasis !== 'acmg_evidence'
+              ? t("tasks.quickAssessmentAwaitingManualReview573655")
+              : t("tasks.automaticAssessmentPointsce3c65", { p0: String(variant.automaticAcmg?.score ?? '—') })}</p>
+          </>}
           {!activeConfig && !variant.hotspotTargetOnly && <p className="mt-1 text-warning-fg">{t("tasks.insufficientEvidenceForAcmgClassification822f20")}</p>}
         </div>
 
-        {variant.oncologyDetails && <div className="shrink-0 space-y-1 border-b border-border-default px-4 py-2 text-xs">
+        {variant.oncologyDetails && <div className="max-h-[25vh] shrink-0 space-y-1 overflow-y-auto border-b border-border-default px-4 py-2 text-xs">
           {(['status', 'locus', 'coverage', 'database', 'normalReads', 'tumorReads'] as const).map(key => {
             const value = variant.oncologyDetails?.values[key] ?? variant.oncologyDetails?.details?.[key];
             return value == null ? null : <p key={key}><span className="text-fg-muted">{t('oncologyResults.' + key)}</span> {typeof value === 'string' ? t(value) : value}</p>;
@@ -561,7 +587,7 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
           labels={{ overview: t('variantAssessment.overview'), ai: t('assessmentDisplay.aiTab') }}
         />
 
-        <div id="variant-inspector-content" role="tabpanel" aria-labelledby={`variant-inspector-${section}`} className="yj-inspector-content">
+        <div ref={content} id="variant-inspector-content" role="tabpanel" aria-labelledby={`variant-inspector-${section}`} className="yj-inspector-content">
           {/* 1. 总览 */}
           <section hidden={section !== 'overview'}>
             <VariantAssessmentOverview
@@ -794,7 +820,12 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
               <textarea
                 readOnly={readOnly}
                 value={interpretation}
-                onChange={(e) => setInterpretation(e.target.value)}
+                onChange={event => {
+                  const value = event.target.value;
+                  if (value === (variant.interpretation ?? '')) drafts.current.delete(variant.id);
+                  else drafts.current.set(variant.id, value);
+                  setInterpretation(value);
+                }}
                 placeholder={t("tasks.enterYourInterpretationOfThisVariantee0d51")}
                 className="w-full min-h-[260px] px-3 py-2 text-sm border border-border-default rounded-md bg-canvas-default text-fg-default resize-y focus:outline-none focus:ring-2 focus:ring-accent-emphasis focus:border-transparent leading-relaxed"
               />

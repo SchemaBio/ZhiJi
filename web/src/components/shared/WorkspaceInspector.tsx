@@ -19,8 +19,8 @@ export function WorkspaceInspector({ children, label, onClose, nonModal = false 
   React.useEffect(() => {
     if (docked || nonModal) return;
     const previous = document.activeElement as HTMLElement | null;
-    ref.current?.focus();
-    return () => { if (previous?.isConnected) previous.focus(); };
+    ref.current?.focus({ preventScroll: true });
+    return () => { if (previous?.isConnected) previous.focus({ preventScroll: true }); };
   }, [docked, nonModal]);
 
   return <>

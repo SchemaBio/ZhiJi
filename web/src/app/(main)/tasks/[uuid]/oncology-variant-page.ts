@@ -46,7 +46,7 @@ const sortFields: Record<string, string> = {
   gnomadEasAF: 'GnomAD_AF_EAS', clinvarSignificance: 'ClinVar_Sig',
 };
 
-export function pageOncologyVariants(table: OncologyResultTable, state: TableFilterState, genes?: readonly string[]): PaginatedResult<SNVIndel> {
+export function pageOncologyVariants(table: OncologyResultTable, state: TableFilterState, genes?: readonly string[], locateRowId?: string): PaginatedResult<SNVIndel> {
   const query = state.searchQuery.trim().toLowerCase();
   const classification = state.filters.acmgClassification;
   const rows = table.rows.flatMap(row => {
@@ -72,6 +72,8 @@ export function pageOncologyVariants(table: OncologyResultTable, state: TableFil
     const order = typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right), undefined, { numeric: true });
     return state.sortDirection === 'desc' ? -order : order;
   });
-  return { data: rows.slice((state.page - 1) * state.pageSize, state.page * state.pageSize).map(row => row.variant),
-    total: rows.length, page: state.page, pageSize: state.pageSize, columns: Object.keys(columnTypes), columnTypes };
+  const index = locateRowId ? rows.findIndex(row => row.variant.id === locateRowId) : -1;
+  const page = index < 0 ? state.page : Math.floor(index / state.pageSize) + 1;
+  return { data: rows.slice((page - 1) * state.pageSize, page * state.pageSize).map(row => row.variant),
+    total: rows.length, page, pageSize: state.pageSize, columns: Object.keys(columnTypes), columnTypes };
 }

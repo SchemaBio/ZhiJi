@@ -3986,6 +3986,13 @@
     "fingerprintTitle": "樣本指紋核驗 (24-SNP)",
     "fingerprintHash": "指紋雜湊"
   },
+  "resultNavigation": {
+    "previous": "上一筆結果",
+    "next": "下一筆結果",
+    "position": "第 {current} / {total} 筆",
+    "locate": "定位選取列",
+    "missing": "目前結果中找不到目標記錄，請檢查篩選條件。"
+  },
   "somaticFilter": {
     "affectedFractionMin": "受累比例 ≥",
     "twoExonDeletionMax": "2-Exon 缺失 ≤",

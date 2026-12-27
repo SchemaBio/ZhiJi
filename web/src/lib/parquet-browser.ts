@@ -9,7 +9,7 @@ import type {AssessmentContext, AssessmentRow, ResultTable} from './assessment/t
 import {streamAssessmentRows} from './assessment/stream';
 import {iscnCandidateSQL} from '@/app/(main)/tasks/[uuid]/utils/cnv-nomenclature';
 import { awaitWorkerStartup, configureBrowserRuntime } from './parquet-runtime';
-import { buildLocalSelection, effectiveField, fieldType, ident, literal, OVERLAY_FIELDS, type LocalQuery } from './parquet-browser-sql';
+import { buildLocalSelection, buildRowLocationSQL, effectiveField, fieldType, ident, literal, OVERLAY_FIELDS, type LocalQuery } from './parquet-browser-sql';
 import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
 interface DatasetInfo {
 	transport?: 'api';
@@ -384,7 +384,14 @@ class BrowserTable {
                 this.counts.set(selection.where, total);
             }
             check(signal);
-            const limit = Math.max(1, Math.min(200, q.limit)), offset = Math.max(0, q.offset);
+            const limit = Math.max(1, Math.min(200, q.limit));
+            let offset = Math.max(0, q.offset);
+            if (q.locate && total) {
+                const sql = buildRowLocationSQL(q.locate, selection, this.joined(), this.raw, this.table);
+                const [match] = await this.rows(sql, signal);
+                check(signal);
+                if (match) offset = Math.floor(Number(match.idx) / limit) * limit;
+            }
             // Sort only row identities and effective sort keys. Carrying all
             // annotations and assessment JSON through ORDER BY can exhaust WASM
             // memory even when the page contains only twenty rows.

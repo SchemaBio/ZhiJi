@@ -3986,6 +3986,13 @@
     "fingerprintTitle": "Sample Fingerprint (24-SNP)",
     "fingerprintHash": "Fingerprint Hash"
   },
+  "resultNavigation": {
+    "previous": "Previous result",
+    "next": "Next result",
+    "position": "{current} of {total}",
+    "locate": "Locate row",
+    "missing": "The requested row is unavailable in these results. Check your filters."
+  },
   "somaticFilter": {
     "affectedFractionMin": "Affected fraction ≥",
     "twoExonDeletionMax": "2-exon deletion ≤",

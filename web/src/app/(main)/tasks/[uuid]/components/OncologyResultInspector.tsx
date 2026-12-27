@@ -1,5 +1,6 @@
 'use client';
 
+import { ResultNavigation, type ResultNavigationProps } from './ResultNavigation';
 import { useId, useState } from 'react';
 import { ArrowRight, X } from 'lucide-react';
 import { InspectorTabs, WorkspaceInspector, type InspectorSection } from '@/components/shared/WorkspaceInspector';
@@ -96,7 +97,7 @@ function chromosomeGroups(segments: OncologyCNVSegment[] = []) {
     [chromosome, values.sort((a, b) => a.start - b.start || a.end - b.end)] as const);
 }
 
-export function OncologyResultInspector({ taskId, tab, row, referenceGenome, related, sourceLinks = [], onNavigate, onJumpReciprocal, onClose, historyRevision }: {
+export function OncologyResultInspector({ taskId, tab, row, referenceGenome, related, sourceLinks = [], onNavigate, onJumpReciprocal, onClose, navigation, missingTarget, historyRevision }: {
   taskId: string;
   tab: OncologyResultTab;
   row: OncologyResultRow;
@@ -106,6 +107,8 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
   onNavigate: (link: Related) => void;
   onJumpReciprocal?: (reciprocalEventId: string) => void;
   onClose: () => void;
+  navigation?: ResultNavigationProps;
+  missingTarget?: boolean;
   historyRevision: number;
 }) {
   const t = useText();
@@ -171,12 +174,14 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
       </div>
       <button type="button" aria-label={label('close')} className="shrink-0 rounded p-1 hover:bg-canvas-default" onClick={onClose}><X size={17} /></button>
     </header>
+    {navigation && <ResultNavigation {...navigation} />}
+    {missingTarget && <p role="status" className="px-4 py-2 text-sm text-fg-muted">{t('resultNavigation.missing')}</p>}
     {(referenceGenome || layout.summary?.some(visible)) && <div className="yj-inspector-summary flex flex-wrap items-center gap-2">
       {referenceGenome && <span className="font-medium text-fg-default">{referenceGenome}</span>}
       {layout.summary?.filter(visible).map(key => <span key={key} className="rounded border border-border-subtle bg-canvas-default px-1.5 py-0.5 text-fg-default">{render(value(key))}</span>)}
     </div>}
     <InspectorTabs id={id} value={section} onChange={setSection} sections={sections} labels={{ overview: detail('overview') }} />
-    <div key={section} id={id + '-content'} role="tabpanel" aria-labelledby={id + '-' + section} className="yj-inspector-content">
+    <div key={row.id + section} id={id + '-content'} role="tabpanel" aria-labelledby={id + '-' + section} className="yj-inspector-content">
       <div className="space-y-4">
         {section === 'history' && <ResultChangeHistory taskId={taskId} table={tab} rowId={row.id} active revision={historyRevision} />}
         {isIgh && section === 'overview' && <section className="rounded-lg border border-purple-300 bg-purple-50/70 p-3 text-xs dark:border-purple-800 dark:bg-purple-950/40">

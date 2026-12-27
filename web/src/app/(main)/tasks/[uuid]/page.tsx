@@ -80,7 +80,7 @@ export default function AnalysisDetailPage() {
  },[task?.expiresAt,uuid,router]);
   useResearchExpiry(sample?.expiresAt,()=>setSample(null));
   // 使用标签页状态管理hook，默认从质控结果开始
-	const { activeTab, activeRow, hasExplicitTab, setActiveTab, getFilterState, setFilterState } = useTabState(uuid);
+	const { activeTab, activeRow, clearActiveRow, hasExplicitTab, setActiveTab, getFilterState, setFilterState } = useTabState(uuid);
 	useVariantPreload(uuid, resultContext, !loading && !!task && canInterpretTask(task)
 		&& ['completed', 'pending_interpretation'].includes(task.status) && activeTab === 'overview');
 	const oncologyTabs = React.useMemo(() => task ? getOncologyTabs(task, resultContext) : undefined, [task, resultContext]);
@@ -290,7 +290,7 @@ export default function AnalysisDetailPage() {
         const state = summary?.state ?? (resultContext?.state === 'importing' ? 'pending' : 'unavailable');
         return <p role="status" className="p-6 text-sm text-fg-muted">{t('oncologyResults.' + state)}</p>;
       }
-      return <SNVIndelTab key={table} taskId={uuid} linkedVariantId={activeRow} table={table}
+      return <SNVIndelTab key={table} taskId={uuid} linkedVariantId={activeRow} clearActiveRow={clearActiveRow} table={table}
         permissions={resultContext?.permissions} onNavigate={handleTabChange} family={false}
         referenceGenome={resultContext?.reference.declaredId}
         filterState={getFilterState(table)} onFilterChange={state => setFilterState(table, state)} />;
@@ -301,7 +301,7 @@ export default function AnalysisDetailPage() {
         clearActiveRow={() => handleTabChange('chemotherapy')} />;
     }
     if (oncologyTabs?.some(tab => tab.id === activeTab) && isOncologyResultTab(activeTab)) {
-      return <OncologyResultView key={activeTab + ':' + (activeRow ?? '')} taskId={uuid} tab={activeTab}
+      return <OncologyResultView key={uuid + ':' + activeTab} clearActiveRow={clearActiveRow} taskId={uuid} tab={activeTab}
         summary={resultContext?.oncology?.[activeTab] ?? (resultContext?.parquet?.tables.includes(activeTab) ? { state: 'ready', total: resultContext?.types?.[activeTab]?.total, filteredTotal: resultContext?.types?.[activeTab]?.filteredTotal } : resultContext?.state === 'importing' ? { state: 'pending' } : undefined)}
         somaticMode={isPairedOncologyTask(task, resultContext) ? 'pair' : 'tumor_only'}
         parquetTables={resultContext?.parquet?.tables}
@@ -319,7 +319,7 @@ export default function AnalysisDetailPage() {
         return (
           <SNVIndelTab
             taskId={uuid}
-            linkedVariantId={activeRow}
+            linkedVariantId={activeRow} clearActiveRow={clearActiveRow}
             somatic={Boolean(oncologyTabs)}
             somaticMode={isPairedOncologyTask(task, resultContext) ? 'pair' : 'tumor_only'}
             family={oncologyTabs ? false : (task.template ? task.template === 'trio' || Boolean(task.trioMembers?.length) : undefined)}
