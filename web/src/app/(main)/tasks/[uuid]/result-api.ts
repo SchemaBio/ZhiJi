@@ -1,4 +1,5 @@
-import type { OncologyResultTab, OncologyResultTable } from './oncology-results';
+import { cnvSignal, contig, type CNVTrack } from './utils/somatic-cnv';
+import type { CNVInterval, OncologyCNVSegment, OncologyResultRow, OncologyResultTab, OncologyResultTable } from './oncology-results';
 import { readSNVSample } from '@/lib/snv-sample-metrics';
 import { LocalizedError } from '@/i18n/errors';
 import {listGeneLists} from '@/lib/gene-lists';
@@ -885,6 +886,12 @@ export async function getOncologyResultTable(taskId: string, tab: OncologyResult
     '/v1/tasks/' + encodeURIComponent(taskId) + '/results/oncology/' + encodeURIComponent(tab),
     { signal },
   );
+  // The server's Parquet fallback returns the original column names in values.
+  if (tab === 'cnv-gene' || tab === 'cnv-exon' || tab === 'cnv-chrom') {
+    table.rows = table.rows.map(row => Object.hasOwn(row.values, 'Chromosome') && Object.hasOwn(row.values, 'Start')
+      ? { ...row, ...mapParquetRowToOncologyRow(tab, { ...row, annotationValues: row.values }) }
+      : row);
+  }
   if (!signal?.aborted && table.attemptId && table.datasetVersion) {
     for (const row of table.rows) {
       const key = snapshotKey(taskId, tab, row.id);
@@ -929,22 +936,24 @@ function mapParquetRowToOncologyRow(tab: 'cnv-gene' | 'cnv-exon' | 'cnv-chrom' |
   const focused = Boolean(raw.focused);
   const pinned = Boolean(raw.pinned);
   const adjustmentVersion = n(raw.adjustmentVersion);
+  const chrom = s(ann.Chromosome);
+  const start = nullableNumber(ann.Start);
+  const end = nullableNumber(ann.End);
+  const cnvInterval = chrom && start !== null && end !== null ? { chromosome: chrom, start, end } : undefined;
 
   if (tab === 'cnv-gene' || tab === 'cnv-exon') {
-    const chrom = s(ann.Chromosome);
-    const start = nullableNumber(ann.Start);
-    const end = nullableNumber(ann.End);
     const aff = nullableNumber(ann.Affected_Exons);
     const tot = nullableNumber(ann.Total_Exons);
     const frac = nullableNumber(ann.Affected_Fraction);
     return {
       id,
+      cnvInterval,
       focused,
       pinned,
       adjustmentVersion,
       values: {
         gene: s(ann.Gene, '—'),
-        event: s(ann.Raw_Call, 'NEUTRAL'),
+        event: s(ann.Raw_Call, '—'),
         scope: s(ann.Scope, '—'),
         exonRange: s(ann.Exon_Range, '—'),
         affectedExons: aff !== null && tot !== null ? `${aff}/${tot}` : (aff ?? null),
@@ -953,7 +962,7 @@ function mapParquetRowToOncologyRow(tab: 'cnv-gene' | 'cnv-exon' | 'cnv-chrom' |
         deltaVsGeneLog2: nullableNumber(ann.Delta_Vs_Gene_Log2),
         zScore: nullableNumber(ann.Z_Score),
         meanDepth: nullableNumber(ann.Mean_Depth),
-        qc: s(ann.Soft_Filter, 'PASS'),
+        qc: s(ann.Soft_Filter, '—'),
       },
       details: {
         transcript: s(ann.Transcript, '—'),
@@ -971,26 +980,25 @@ function mapParquetRowToOncologyRow(tab: 'cnv-gene' | 'cnv-exon' | 'cnv-chrom' |
   }
 
   if (tab === 'cnv-chrom') {
-    const chrom = s(ann.Chromosome);
-    const start = nullableNumber(ann.Start);
-    const end = nullableNumber(ann.End);
+    const lengthBp = nullableNumber(ann.Length);
     return {
       id,
+      cnvInterval,
       focused,
       pinned,
       adjustmentVersion,
       values: {
         chromosome: chrom || '—',
-        event: s(ann.Event, 'NEUTRAL'),
+        event: s(ann.Event, '—'),
         interval: start !== null && end !== null ? `${start.toLocaleString()}–${end.toLocaleString()}` : '—',
-        length: nullableNumber(ann.Length),
+        length: lengthBp === null ? null : lengthBp / 1_000_000,
         copies: nullableNumber(ann.Copies),
         cnExact: nullableNumber(ann.CN_Exact),
         logRatio: nullableNumber(ann.Log2_Ratio),
         probes: nullableNumber(ann.Probes),
         depth: nullableNumber(ann.Depth),
         loh: s(ann.LOH_State) || null,
-        qc: s(ann.Soft_Filter, 'PASS'),
+        qc: s(ann.Soft_Filter, '—'),
       },
       details: {
         level: s(ann.Level, 'SEGMENT'),
@@ -1074,6 +1082,42 @@ function mapParquetRowToOncologyRow(tab: 'cnv-gene' | 'cnv-exon' | 'cnv-chrom' |
   };
 }
 
+// Plot the source intervals, including neutral and QC-flagged neighbours hidden
+// by the results preset. Do not touch review snapshots or the user's page.
+export async function getSomaticCNVTrack(
+  taskId: string, table: CNVTrack, locus: CNVInterval, source: NonNullable<OncologyResultRow['cnvSource']>,
+  gene: string, transcript: string, signal: AbortSignal,
+) {
+  const chrom = contig(locus.chromosome);
+  const filters: import('@/lib/parquet-browser-sql').LocalFilter[] = [
+    { column: 'Chromosome', operator: 'in', value: [...new Set([locus.chromosome, chrom, 'chr' + chrom])] },
+    { column: 'Start', operator: 'lt', value: locus.end + 5_000_000 },
+    { column: 'End', operator: 'gt', value: Math.max(0, locus.start - 5_000_000) },
+  ];
+  if (table === 'cnv-exon') {
+    if (!gene || gene === '—') return [];
+    filters.push({ column: 'Gene', operator: 'equals', value: gene });
+    if (transcript && !['.', '—'].includes(transcript)) filters.push({ column: 'Transcript', operator: 'equals', value: transcript });
+  }
+  const points: OncologyCNVSegment[] = [];
+  let offset = 0;
+  while (true) {
+    const page = await queryBrowserParquet(taskId, table, { filters, sort: 'Start', direction: 'asc', offset, limit: 200 }, signal);
+    signal.throwIfAborted();
+    if (page.attemptId !== source.attemptId || page.version !== source.datasetVersion)
+      throw new LocalizedError('display.executionVersionChangedReloadResultscb30d5');
+    for (const item of page.items) {
+      const row = mapParquetRowToOncologyRow(table, item);
+      if (table === 'cnv-chrom' && row.details?.level !== 'SEGMENT') continue;
+      const point = cnvSignal(row, table === 'cnv-chrom');
+      if (point) points.push(point);
+    }
+    offset += page.items.length;
+    if (offset >= page.total || !page.items.length) break;
+  }
+  return points;
+}
+
 export async function queryOncologyParquetTable(
   taskId: string,
   tab: 'cnv-gene' | 'cnv-exon' | 'cnv-chrom' | 'fusion',
@@ -1105,6 +1149,7 @@ export async function queryOncologyParquetTable(
   );
   const rows = (response.items ?? []).map(item => {
     const mapped = mapParquetRowToOncologyRow(tab, item);
+    if (mapped.cnvInterval) mapped.cnvSource = { attemptId: response.attemptId, datasetVersion: response.version };
     if (!signal?.aborted) {
       rowSnapshots.set(snapshotKey(taskId, tab, mapped.id), {
         attemptId: response.attemptId,

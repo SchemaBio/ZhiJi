@@ -139,20 +139,29 @@ export function previewOncologyResults({ task, sample, normalSample, genome }: F
     id: 'TMB', values: { metric: 'TMB', result: singleExample ? '4 mut/Mb' : '8 mut/Mb', interpretation: null, status: tagged('ready'), method: 'Mock TMB v1' },
     details: { variantCount: singleExample ? 2 : 24, analyzableMb: singleExample ? 0.5 : 3, threshold: null },
   });
+  const geneStart = hg38 ? 39700000 : 37840000;
+  const geneEnd = hg38 ? 39880000 : 37900000;
   const geneSegment = singleExample
     ? { chromosome: 'chr17', start: 39690000, end: 39900000, logRatio: 1.52, copies: 7.2, minorCopies: 1 }
     : cnvSegments[0];
   return {
     'cnv-gene': module({
       id: 'cnv-erbb2',
-      cnvSegments: [geneSegment],
+      cnvInterval: { chromosome: 'chr17', start: geneStart, end: geneEnd },
+      cnvSegments: [
+        { chromosome: 'chr17', start: geneStart - 240000, end: geneStart - 75000, logRatio: -0.51, copies: 1.4, event: 'Loss', qc: 'PASS' },
+        { chromosome: 'chr17', start: geneStart - 75000, end: geneStart - 22000, logRatio: 0.04, copies: 2.06, event: 'Neutral', qc: 'PASS' },
+        { ...geneSegment, start: geneStart - 22000, end: geneEnd + 12000, event: 'Gain', qc: 'PASS' },
+        { chromosome: 'chr17', start: geneEnd + 12000, end: geneEnd + 260000, logRatio: 0.18, copies: 2.27, event: 'Neutral', qc: 'PASS' },
+      ],
       values: { gene: 'ERBB2', event: singleExample ? 'Amplification' : 'Gain', copies: singleExample ? 7.2 : 3.4, minorCopies: 1, logRatio: singleExample ? 1.52 : 0.63, loh: tagged('noLoh'), geneCoverage: 100, scope: 'Whole gene', qc: tagged('pass') },
-      details: { position: hg38 ? 'chr17:39700000–39880000' : 'chr17:37840000–37900000', segments: singleExample ? 'chr17:39690000–39900000' : cnvInterval, exons: 'Exons 1–27', majorCopies: singleExample ? 6.2 : 2.4, supportingBins: 26, purity: '61%', ploidy: 2.2, method: 'Mock CNV v1' },
+      details: { expectedCn: 2, position: hg38 ? 'chr17:39700000–39880000' : 'chr17:37840000–37900000', segments: singleExample ? 'chr17:39690000–39900000' : cnvInterval, exons: 'Exons 1–27', majorCopies: singleExample ? 6.2 : 2.4, supportingBins: 26, purity: '61%', ploidy: 2.2, method: 'Mock CNV v1' },
       related: [{ tab: 'cnv-chrom', id: 'cnv-17q', label: '17q · Gain' }],
     }, {
       id: 'cnv-pten',
+      cnvInterval: { chromosome: 'chr10', start: hg38 ? 87895000 : 89640000, end: hg38 ? 87915000 : 89660000 },
       values: { gene: 'PTEN', event: 'Loss', copies: 1.2, minorCopies: 0, logRatio: -0.68, loh: tagged('hasLoh'), geneCoverage: 42, scope: 'Partial gene', qc: tagged('pass') },
-      details: { exons: 'Exons 3–5', majorCopies: 1.2, supportingBins: 8, purity: '61%', ploidy: 2.2, method: 'Mock CNV v1' },
+      details: { expectedCn: 2, exons: 'Exons 3–5', majorCopies: 1.2, supportingBins: 8, purity: '61%', ploidy: 2.2, method: 'Mock CNV v1' },
     }),
     ...(paired || singleExample ? { fusion: singleExample ? module() : fusion } : {}),
     ...(paired ? { chemotherapy: module({
@@ -179,7 +188,7 @@ export function previewOncologyResults({ task, sample, normalSample, genome }: F
       id: 'cnv-17q',
       cnvSegments,
       values: { chromosome: '17q', event: 'Gain', interval: cnvInterval, length: hg38 ? 44 : 43, fraction: 85, copies: 3.4, minorCopies: 1, loh: tagged('noLoh') },
-      details: { segments: cnvInterval, logRatio: 0.63, majorCopies: 2.4, segmentCount: 3, supportingBins: 531, purity: '61%', ploidy: 2.2, baf: '0.32 / 0.68', qc: tagged('pass') },
+      details: { expectedCn: 2, segments: cnvInterval, logRatio: 0.63, majorCopies: 2.4, segmentCount: 3, supportingBins: 531, purity: '61%', ploidy: 2.2, baf: '0.32 / 0.68', qc: tagged('pass') },
       related: [{ tab: 'cnv-gene', id: 'cnv-erbb2', label: singleExample ? 'ERBB2 · Amplification' : 'ERBB2 · Gain' }],
     }),
     ...(paired ? { neoantigen, germline: runsGermline ? germline : { state: 'notRun', rows: [] } } : {}),

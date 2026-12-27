@@ -77,10 +77,21 @@ export interface OncologyResultSummary {
 }
 
 export type OncologyValue = string | number | null;
-export interface OncologyCNVSegment {
+export interface CNVInterval {
   chromosome: string;
   start: number;
   end: number;
+}
+
+export interface OncologyCNVSegment extends CNVInterval {
+  id?: string;
+  cnExact?: number | null;
+  deltaVsGeneLog2?: number | null;
+  expectedCn?: number | null;
+  event?: string;
+  exonRange?: string;
+  qc?: string;
+  loh?: string;
   logRatio?: number | null;
   copies?: number | null;
   minorCopies?: number | null;
@@ -98,6 +109,8 @@ export interface OncologyResultRow {
   pinned?: boolean;
   adjustmentVersion?: number;
   details?: Record<string, OncologyValue>;
+  cnvInterval?: CNVInterval;
+  cnvSource?: { attemptId: string; datasetVersion: string };
   cnvSegments?: OncologyCNVSegment[];
   related?: Array<{ tab: OncologyResultTab; id: string; label: string } | { tab: 'snv-indel'; id: string; label: string; locus: SNVResultLocus }>;
 }

@@ -1850,6 +1850,7 @@
     "readAgain778497": "重新讀取",
     "copyChartData8fefdf": "複製圖表資料",
     "reportedTranscript69a42f": "報告轉錄本 ",
+    "focusedTranscript69a42f": "目前轉錄本 ",
     "hasNoSignalShowingSelectedTranscript2c8e2f": " 沒有對應信號；當前顯示所選轉錄本 ",
     "withoutMergingOtherTranscriptsed1a88": "，未合併其他轉錄本。",
     "cnDistributionForExonsOfCompleteReadings5d89a4": "{p0} {p1} 的 {p2} 個外顯子 CN 分佈，完整讀數見下方表格",
@@ -3897,6 +3898,23 @@
     "techFlags": "技術標記",
     "consequence5": "5′ 變異後果",
     "consequence3": "3′ 變異後果"
+  },
+  "cnvPlot": {
+    "gain": "增益 / 擴增",
+    "loss": "缺失",
+    "title": "CNV 訊號圖",
+    "expand": "放大檢視",
+    "track": "對照資料",
+    "segments": "染色體分段",
+    "exons": "同基因外顯子區間",
+    "flank": "兩側範圍",
+    "selected": "目前區間",
+    "expected": "預期 CN",
+    "exact": "精確 CN",
+    "noMetric": "此範圍內沒有此指標的資料。",
+    "failed": "周邊資料載入失敗，僅顯示目前記錄。",
+    "context": "{type} · {count} 個對照區間，未套用結果表篩選。",
+    "single": "僅顯示目前記錄，暫無其他區間資料。"
   },
   "oncologyDetail": {
     "overview": "概覽",

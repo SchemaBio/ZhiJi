@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { cnvInterval } from '../utils/somatic-cnv';
+import { BarChart3, ChevronRight } from 'lucide-react';
 import { TableViewControls, useTableView } from '@/components/shared/TableViewControls';
 import { useBusinessPermissions } from '@/components/providers/BusinessPermissionProvider';
 import { useText } from '@/i18n/useText';
@@ -168,6 +169,8 @@ export function OncologyResultView({
   const [page, setPage] = useState(0);
   const [selection, setSelection] = useState<string>();
   const [open, setOpen] = useState(false);
+  const [plotOpen, setPlotOpen] = useState(false);
+  const cnv = tab === 'cnv-gene' || tab === 'cnv-exon' || tab === 'cnv-chrom';
   const [loadedPage, setLoadedPage] = useState(0);
   const [missing, setMissing] = useState(false);
   const target = useRef<ResultTarget | null>(null);
@@ -196,6 +199,7 @@ export function OncologyResultView({
     target.current = null;
     pendingIndex.current = null;
     setMissing(false);
+    if (cnv && !cnvInterval(row)) setPlotOpen(false);
     setSelection(row.id);
     setOpen(true);
   }
@@ -322,6 +326,7 @@ export function OncologyResultView({
   useEffect(() => {
     if (selection && !highlighted && !loading) {
       setSelection(undefined);
+      setPlotOpen(false);
       setOpen(false);
     }
   }, [selection, highlighted, loading]);
@@ -338,6 +343,7 @@ export function OncologyResultView({
     target.current = null;
     pendingIndex.current = null;
     setOpen(false);
+    setPlotOpen(false);
     setMissing(false);
     if (activeRow) {
       if (clearActiveRow) clearActiveRow();
@@ -595,7 +601,7 @@ export function OncologyResultView({
                           const text = display(value);
                           if (index === 0)
                             return (
-                              <th scope="row" key={key} className={cellPadding + ' font-medium'}>
+                              <th scope="row" key={key} className={cellPadding + ' whitespace-nowrap font-medium'}>
                                 <button
                                   type="button"
                                   aria-expanded={selected?.id === row.id}
@@ -605,6 +611,12 @@ export function OncologyResultView({
                                   {text}
                                   <ChevronRight size={13} aria-hidden="true" />
                                 </button>
+                                {cnv && cnvInterval(row) && <button type="button"
+                                  className="ml-1 inline-flex rounded p-1 align-middle text-fg-muted hover:bg-canvas-inset hover:text-accent-fg"
+                                  title={t('cnvPlot.expand')} aria-label={t('cnvPlot.title') + ' · ' + text}
+                                  onClick={() => { select(row); setPlotOpen(true); }}>
+                                  <BarChart3 size={15} />
+                                </button>}
                               </th>
                             );
                           const links = key === 'related' ? linked(row) : [];
@@ -687,6 +699,9 @@ export function OncologyResultView({
             </div>
             {selected && (
               <OncologyResultInspector
+                parquetTables={isParquetBacked ? parquetTables : undefined}
+                plotOpen={plotOpen}
+                onPlotChange={setPlotOpen}
                 navigation={grid.navigation}
                 missingTarget={missing}
                 taskId={taskId}

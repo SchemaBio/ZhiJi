@@ -1850,6 +1850,7 @@
     "readAgain778497": "Read again",
     "copyChartData8fefdf": "Copy chart data",
     "reportedTranscript69a42f": "Reported transcript ",
+    "focusedTranscript69a42f": "Current transcript ",
     "hasNoSignalShowingSelectedTranscript2c8e2f": " has no signal; showing selected transcript ",
     "withoutMergingOtherTranscriptsed1a88": ", without merging other transcripts.",
     "cnDistributionForExonsOfCompleteReadings5d89a4": "CN distribution for {p2} exons of {p0} {p1}; complete readings are below",
@@ -3897,6 +3898,23 @@
     "techFlags": "Tech Flags",
     "consequence5": "5′ Consequence",
     "consequence3": "3′ Consequence"
+  },
+  "cnvPlot": {
+    "gain": "Gain / amplification",
+    "loss": "Loss",
+    "title": "CNV profile",
+    "expand": "Expand",
+    "track": "Comparison track",
+    "segments": "Chromosome segments",
+    "exons": "Exon intervals in this gene",
+    "flank": "Flanking region",
+    "selected": "Selected interval",
+    "expected": "Expected CN",
+    "exact": "Exact CN",
+    "noMetric": "No values for this metric in the displayed range.",
+    "failed": "Could not load the comparison track. Only the selected record is shown.",
+    "context": "{type} · {count} comparison intervals, independent of table filters.",
+    "single": "Only the selected record is available in this range."
   },
   "oncologyDetail": {
     "overview": "Overview",

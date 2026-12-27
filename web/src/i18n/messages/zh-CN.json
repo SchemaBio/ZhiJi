@@ -1850,6 +1850,7 @@
     "readAgain778497": "重新读取",
     "copyChartData8fefdf": "复制图表数据",
     "reportedTranscript69a42f": "报告转录本 ",
+    "focusedTranscript69a42f": "当前转录本 ",
     "hasNoSignalShowingSelectedTranscript2c8e2f": " 没有对应信号；当前显示所选转录本 ",
     "withoutMergingOtherTranscriptsed1a88": "，未合并其他转录本。",
     "cnDistributionForExonsOfCompleteReadings5d89a4": "{p0} {p1} 的 {p2} 个外显子 CN 分布，完整读数见下方表格",
@@ -3897,6 +3898,23 @@
     "techFlags": "技术标记",
     "consequence5": "5′ 变异后果",
     "consequence3": "3′ 变异后果"
+  },
+  "cnvPlot": {
+    "gain": "增益 / 扩增",
+    "loss": "缺失",
+    "title": "CNV 信号图",
+    "expand": "放大查看",
+    "track": "对照数据",
+    "segments": "染色体分段",
+    "exons": "同基因外显子区间",
+    "flank": "两侧范围",
+    "selected": "当前区间",
+    "expected": "预期 CN",
+    "exact": "精确 CN",
+    "noMetric": "该范围内没有此指标的数据。",
+    "failed": "周边数据加载失败，仅显示当前记录。",
+    "context": "{type} · {count} 个对照区间，未应用结果表筛选。",
+    "single": "仅显示当前记录，暂无其他区间数据。"
   },
   "oncologyDetail": {
     "overview": "概览",

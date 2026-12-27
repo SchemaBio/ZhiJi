@@ -1850,6 +1850,7 @@
     "readAgain778497": "Leer nuevamente",
     "copyChartData8fefdf": "Copiar datos de gráfica",
     "reportedTranscript69a42f": "Transcrito informado ",
+    "focusedTranscript69a42f": "El transcrito actual ",
     "hasNoSignalShowingSelectedTranscript2c8e2f": " no tiene señal; se muestra el transcrito seleccionado ",
     "withoutMergingOtherTranscriptsed1a88": ", sin combinar otros transcritos.",
     "cnDistributionForExonsOfCompleteReadings5d89a4": "Distribución CN de {p2} exones de {p0} {p1}; lecturas completas abajo",
@@ -3897,6 +3898,23 @@
     "techFlags": "Indicadores técnicos",
     "consequence5": "Consecuencia 5′",
     "consequence3": "Consecuencia 3′"
+  },
+  "cnvPlot": {
+    "gain": "Ganancia / amplificación",
+    "loss": "Pérdida",
+    "title": "Perfil de CNV",
+    "expand": "Ampliar",
+    "track": "Datos de comparación",
+    "segments": "Segmentos cromosómicos",
+    "exons": "Intervalos de exones del gen",
+    "flank": "Región flanqueante",
+    "selected": "Intervalo seleccionado",
+    "expected": "CN esperado",
+    "exact": "CN exacto",
+    "noMetric": "No hay datos de esta métrica en el intervalo.",
+    "failed": "No se cargó la comparación. Solo se muestra el registro seleccionado.",
+    "context": "{type} · {count} intervalos de comparación sin los filtros de la tabla.",
+    "single": "Solo está disponible el registro seleccionado en esta región."
   },
   "oncologyDetail": {
     "overview": "Resumen",

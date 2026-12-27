@@ -1,5 +1,6 @@
 'use client';
 
+import { SomaticCNVPlot } from './SomaticCNVPlot';
 import { ResultNavigation, type ResultNavigationProps } from './ResultNavigation';
 import { useId, useState } from 'react';
 import { ArrowRight, X } from 'lucide-react';
@@ -97,7 +98,7 @@ function chromosomeGroups(segments: OncologyCNVSegment[] = []) {
     [chromosome, values.sort((a, b) => a.start - b.start || a.end - b.end)] as const);
 }
 
-export function OncologyResultInspector({ taskId, tab, row, referenceGenome, related, sourceLinks = [], onNavigate, onJumpReciprocal, onClose, navigation, missingTarget, historyRevision }: {
+export function OncologyResultInspector({ taskId, tab, row, referenceGenome, related, sourceLinks = [], onNavigate, onJumpReciprocal, onClose, navigation, missingTarget, historyRevision, parquetTables, plotOpen, onPlotChange }: {
   taskId: string;
   tab: OncologyResultTab;
   row: OncologyResultRow;
@@ -110,9 +111,14 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
   navigation?: ResultNavigationProps;
   missingTarget?: boolean;
   historyRevision: number;
+  parquetTables?: string[];
+  plotOpen?: boolean;
+  onPlotChange?: (open: boolean) => void;
 }) {
   const t = useText();
   const id = useId();
+  const [localPlot, setLocalPlot] = useState(false);
+  const expanded = plotOpen ?? localPlot;
   const [section, setSection] = useState<InspectorSection>('overview');
   const config = oncologyResultModules[tab];
   const layout = layouts[tab] ?? { title: config.columns[0], sections: { overview: [], annotation: [], evidence: [] } };
@@ -156,7 +162,7 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
   const extras = [...new Set([...Object.keys(row.values), ...Object.keys(row.details ?? {})])]
     .filter(key => !used.has(key) && visible(key));
   const groups = section === 'history' ? [] : layout.sections[section as DetailSection] ?? [];
-  const cnv = tab === 'cnv-gene' || tab === 'cnv-chrom';
+  const cnv = tab === 'cnv-gene' || tab === 'cnv-exon' || tab === 'cnv-chrom';
   const segmentGroups = cnv ? chromosomeGroups(row.cnvSegments) : [];
   const fraction = value('fraction');
   const showFraction = tab === 'cnv-chrom' && section === 'overview' &&
@@ -166,7 +172,7 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
   const showSegments = cnv && section === 'evidence' && segmentGroups.length > 0;
   const presentedGroups = groups.map(item => ({ ...item, fields: item.fields.filter(visible) })).filter(item => item.fields.length > 0);
 
-  return <WorkspaceInspector label={label('details')} onClose={onClose}>
+  return <WorkspaceInspector label={label('details')} onClose={onClose} nonModal={expanded}>
     <header className="flex shrink-0 items-start justify-between gap-2 border-b border-border-default bg-canvas-subtle px-4 py-3">
       <div className="min-w-0">
         <p className="text-xs text-fg-muted">{label(config.label)}</p>
@@ -184,6 +190,10 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
     <div key={row.id + section} id={id + '-content'} role="tabpanel" aria-labelledby={id + '-' + section} className="yj-inspector-content">
       <div className="space-y-4">
         {section === 'history' && <ResultChangeHistory taskId={taskId} table={tab} rowId={row.id} active revision={historyRevision} />}
+        {cnv && (section === 'overview' || expanded) && <div hidden={section !== 'overview'}>
+          <SomaticCNVPlot taskId={taskId} row={row} tab={tab} parquetTables={parquetTables}
+            expanded={expanded} onExpand={onPlotChange ?? setLocalPlot} />
+        </div>}
         {isIgh && section === 'overview' && <section className="rounded-lg border border-purple-300 bg-purple-50/70 p-3 text-xs dark:border-purple-800 dark:bg-purple-950/40">
           <p className="font-semibold text-purple-800 dark:text-purple-200">{label('ighRearrangement')} ({render(value('ighRegion'))})</p>
           {value('ighMechanism') && <p className="mt-0.5 text-fg-muted">{render(value('ighMechanism'))}</p>}

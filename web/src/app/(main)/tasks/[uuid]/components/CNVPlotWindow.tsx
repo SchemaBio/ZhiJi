@@ -10,8 +10,8 @@ import { IconActionButton } from '@/components/shared/ActionButton';
 export type CNVPlotAnchor = Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>;
 
 /** A non-modal plot stays open until its own close button is used. */
-export function CNVPlotWindow({ open, title, onClose, children, anchor }: {
-  open: boolean; title: string; onClose: () => void; children: React.ReactNode; anchor?: CNVPlotAnchor;
+export function CNVPlotWindow({ open, title, onClose, children, anchor, keyboardDismiss = false }: {
+  open: boolean; title: string; onClose: () => void; children: React.ReactNode; anchor?: CNVPlotAnchor; keyboardDismiss?: boolean;
 }) {
   const t = useText();
   const [position, setPosition] = React.useState({ x: 24, y: 96 });
@@ -39,10 +39,22 @@ export function CNVPlotWindow({ open, title, onClose, children, anchor }: {
     window.addEventListener('resize', resize);
     return () => { drag.current = undefined; window.removeEventListener('resize', resize); };
   }, [open, anchor, clamp]);
+  React.useEffect(() => {
+    if (!open || !keyboardDismiss) return;
+    const previous = document.activeElement;
+    ref.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
+    return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true }); };
+  }, [open, keyboardDismiss]);
   const titleId = React.useId();
   if (!open || typeof document === 'undefined') return null;
   return createPortal(
     <div ref={ref} role="dialog" aria-modal="false" aria-labelledby={titleId}
+      onKeyDown={event => {
+        if (keyboardDismiss && event.key === 'Escape' && !event.defaultPrevented) {
+          event.stopPropagation();
+          onClose();
+        }
+      }}
       className="fixed z-[80] flex max-h-[calc(100dvh-32px)] w-[min(900px,calc(100vw-32px))] flex-col overflow-hidden rounded-xl border border-border-default bg-canvas-default shadow-2xl"
       style={{ left: position.x, top: position.y, maxHeight: heightLimit === undefined ? `calc(100dvh - ${position.y + 16}px)` : `min(${heightLimit}px, calc(100dvh - ${position.y + 16}px))` }}>
       <div tabIndex={0} aria-label={t("tasks.dragThePlotTitleOrUseArrowfb3d50")} className="flex shrink-0 touch-none cursor-move select-none items-center justify-between gap-3 border-b border-border-default bg-canvas-subtle px-4 py-3"
