@@ -75,7 +75,12 @@ func (h *SampleHandler) List(c *gin.Context) {
 		response.ErrorInternal(c, "failed to list samples")
 		return
 	}
-	response.SuccessList(c, rows, total, page, pageSize)
+	items, err := sampleMatches(db, rows)
+	if err != nil {
+		response.ErrorInternal(c, "failed to load sample data")
+		return
+	}
+	response.SuccessList(c, items, total, page, pageSize)
 }
 
 func (h *SampleHandler) Get(c *gin.Context) {
@@ -89,7 +94,12 @@ func (h *SampleHandler) Get(c *gin.Context) {
 		response.ErrorNotFound(c, "sample not found")
 		return
 	}
-	response.Success(c, sample)
+	items, err := sampleMatches(db, []model.Sample{sample})
+	if err != nil {
+		response.ErrorInternal(c, "failed to load sample data")
+		return
+	}
+	response.Success(c, items[0])
 }
 
 func (h *SampleHandler) Create(c *gin.Context) {
@@ -169,6 +179,11 @@ func (h *SampleHandler) Update(c *gin.Context) {
 		return
 	}
 	if v := firstNonEmpty(req.InternalID, req.InternalIDCamel); v != "" {
+		if sample.InternalID != v {
+			sample.Read1AssetID = ""
+			sample.Read2AssetID = ""
+			sample.MatchDisabled = false
+		}
 		sample.InternalID = v
 	}
 	if v := strings.TrimSpace(req.Gender); v != "" {
@@ -215,11 +230,21 @@ func (h *SampleHandler) Update(c *gin.Context) {
 	if req.Remark != "" {
 		sample.Remark = strings.TrimSpace(req.Remark)
 	}
-	if err := db.Save(&sample).Error; err != nil {
+	update := db.Model(&sample).Where("updated_at = ?", sample.UpdatedAt).Select("*").Omit("id", "created_at").Updates(&sample)
+	if update.Error == nil && update.RowsAffected == 0 {
+		response.ErrorConflict(c, "sample changed, refresh and retry")
+		return
+	}
+	if err := update.Error; err != nil {
 		response.ErrorInternal(c, "failed to update sample")
 		return
 	}
-	response.Success(c, sample)
+	items, err := sampleMatches(db, []model.Sample{sample})
+	if err != nil {
+		response.ErrorInternal(c, "failed to load sample data")
+		return
+	}
+	response.Success(c, items[0])
 }
 
 func (h *SampleHandler) Delete(c *gin.Context) {

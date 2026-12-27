@@ -191,6 +191,7 @@ type FusionParquetRow struct {
 
 // ImportOptions configures a somatic result import run.
 type ImportOptions struct {
+	Automated      bool `json:"-"`
 	TaskUUID       string
 	SummaryPath    string
 	OutputDir      string
@@ -244,6 +245,16 @@ func ImportSomaticSummary(ctx context.Context, db *gorm.DB, opts ImportOptions) 
 		var task coremodel.Task
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", opts.TaskUUID).First(&task).Error; err != nil {
 			return err
+		}
+		if opts.Automated {
+			if task.Origin != runtimeOrigin || task.Status != coremodel.TaskStatusCompleted ||
+				task.ResultImportStatus != coremodel.ResultImportStatusRunning || opts.AttemptID == "" {
+				return ErrImportLocked
+			}
+		} else if task.Origin == runtimeOrigin && (task.Status == coremodel.TaskStatusQueued ||
+			task.Status == coremodel.TaskStatusWaitingData || task.Status == coremodel.TaskStatusRunning ||
+			task.ResultImportStatus == coremodel.ResultImportStatusRunning || task.ExecutionPhase == "terminating") {
+			return ErrImportLocked
 		}
 		if task.InterpretationCompletedAt != nil || (task.ExecutionAttemptID != "" && opts.AttemptID != "" && task.ExecutionAttemptID != opts.AttemptID) {
 			return ErrImportLocked
@@ -653,6 +664,9 @@ func persistImportedResults(
 			"execution_attempt_id": attemptID,
 			"result_import_status": coremodel.ResultImportStatusSuccess,
 			"result_imported_at":   now,
+			"execution_phase":      "terminal",
+			"phase_updated_at":     now,
+			"result_import_error":  "",
 			"status":               coremodel.TaskStatusPendingInterpretation,
 			"progress":             100,
 			"finished_at":          now,

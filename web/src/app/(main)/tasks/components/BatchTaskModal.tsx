@@ -39,6 +39,8 @@ function previewRowsToInput(preview: TaskBatchPreviewResponse): TaskBatchInputRo
     row_number: row.row_number,
     sample_identifier: row.sample_identifier,
     pedigree_id: row.pedigree_id,
+    normal_sample_identifier: row.normal_sample_identifier,
+    bed_asset_id: row.bed_asset_id,
     pipeline_id: row.pipeline_id,
     remark: row.remark,
     vcf_asset_id: row.vcf_asset_id, vcf_sample_name: row.vcf_sample_name,
@@ -234,6 +236,7 @@ export function BatchTaskModal({ isOpen, onClose, onCompleted }: BatchTaskModalP
                       <td className="px-3 py-2 tabular-nums">{row.row_number}</td>
                       <td className="px-3 py-2">
                         <div className="font-medium text-fg-default">{row.sample_internal_id || row.pedigree_id || row.sample_identifier || '--'}</div>
+                        {row.normal_sample_identifier && <div className="mt-1 text-xs">{t('oncologyWorkflow.normalSample')} · {row.normal_sample_identifier}</div>}
                         {row.sample_id && <div className="mt-0.5 font-mono text-xs text-fg-muted">{row.sample_id}</div>}
                       </td>
                       <td className="px-3 py-2">
@@ -242,7 +245,9 @@ export function BatchTaskModal({ isOpen, onClose, onCompleted }: BatchTaskModalP
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap">{row.valid ? t("settings.minutes121a50", {p0: String(row.estimated_minutes)}) : '--'}</td>
                       <td className="px-3 py-2">
-                        {row.valid ? (
+                        {row.valid && row.status === 'waiting_for_data' ? (
+                          <span className="text-warning-fg">{t('tasks.taskWillAwaitSequencingDataa6dc7f')}</span>
+                        ) : row.valid ? (
                           <span className="inline-flex items-center gap-1 text-success-fg"><CheckCircle2 className="h-4 w-4" />{t("settings.approvedcc423")}</span>
                         ) : (
                           <div className="space-y-1 text-danger-fg">

@@ -29,6 +29,11 @@ func NewTaskHandler(deps *octapp.CoreDeps) *TaskHandler {
 
 type createTaskRequest struct {
 	Name            string                 `json:"name"`
+	NormalSampleID  string                 `json:"normal_sample_id"`
+	VCFAssetID      string                 `json:"vcf_asset_id"`
+	VCFSampleName   string                 `json:"vcf_sample_name"`
+	BedAssetID      string                 `json:"bed_asset_id"`
+	PipelineIDSnake string                 `json:"pipeline_id"`
 	SampleID        string                 `json:"sampleId"`
 	SampleIDSnake   string                 `json:"sample_id"`
 	InternalID      string                 `json:"internalId"`
@@ -42,13 +47,31 @@ type createTaskRequest struct {
 }
 
 type updateTaskRequest struct {
-	InternalID string `json:"internalId"`
-	Pipeline   string `json:"pipeline"`
-	Remark     string `json:"remark"`
+	InternalID string  `json:"internalId"`
+	Pipeline   string  `json:"pipeline"`
+	Remark     *string `json:"remark"`
 }
 
 func taskDTO(t *coremodel.Task) gin.H {
+	var options struct {
+		NormalID         string `json:"normal_sample_id"`
+		NormalInternalID string `json:"normal_sample_internal_id"`
+	}
+	_ = json.Unmarshal([]byte(t.InputJSON), &options)
+	display := t.Pipeline
+	if entry, ok := workflow.Lookup(t.Pipeline); ok && entry.ID == t.Pipeline {
+		display = entry.Name
+	}
 	return gin.H{
+		"pipeline_id":               t.Pipeline,
+		"origin":                    t.Origin,
+		"phase_updated_at":          t.PhaseUpdatedAt,
+		"execution_reason_code":     t.ExecutionReasonCode,
+		"retryStartedAt":            t.RetryStartedAt,
+		"normal_sample_id":          options.NormalID,
+		"normal_sample_internal_id": options.NormalInternalID,
+		"estimated_minutes":         t.EstimatedMinutes,
+		"completed_at":              t.FinishedAt,
 		"id":                        t.ID,
 		"uuid":                      t.UUID,
 		"attempt_id":                taskAttemptID(t),
@@ -59,7 +82,7 @@ func taskDTO(t *coremodel.Task) gin.H {
 		"name":                      t.Name,
 		"sample_id":                 t.SampleID,
 		"internal_id":               t.InternalID,
-		"pipeline":                  t.Pipeline,
+		"pipeline":                  display,
 		"pipeline_version":          t.PipelineVersion,
 		"template":                  t.Template,
 		"result_capabilities":       workflow.ResultCapabilities(t.Template),
@@ -82,6 +105,9 @@ func (h *TaskHandler) List(c *gin.Context) {
 	}
 	page, pageSize, offset := parsePagination(c)
 	q := applyOrgScope(db.Model(&coremodel.Task{}), c, h.deps)
+	if sample := firstNonEmpty(c.Query("sampleId"), c.Query("sample_id")); sample != "" {
+		q = q.Where("sample_id = ?", sample)
+	}
 	if status := strings.TrimSpace(c.Query("status")); status != "" {
 		q = q.Where("status = ?", status)
 	}
@@ -133,6 +159,16 @@ func (h *TaskHandler) Create(c *gin.Context) {
 		response.ErrorBadRequest(c, "invalid request body")
 		return
 	}
+	if !h.deps.Config.IsSaaS() {
+		task, err := h.createLocal(c, db, req)
+		if err != nil {
+			taskRequestError(c, err)
+			return
+		}
+		response.SuccessCreated(c, taskDTO(task))
+		return
+	}
+	// Gateway-managed tasks do not use the local runner.
 	templateKey := firstNonEmpty(req.Template, req.PipelineID)
 	entry, ok := workflow.Lookup(templateKey)
 	if !ok {
@@ -199,16 +235,29 @@ func (h *TaskHandler) Update(c *gin.Context) {
 		response.ErrorBadRequest(c, "invalid request body")
 		return
 	}
+	if task.Origin == "zhiji" {
+		if (req.InternalID != "" && req.InternalID != task.InternalID) ||
+			(req.Pipeline != "" && req.Pipeline != task.Pipeline && req.Pipeline != taskDTO(&task)["pipeline"]) {
+			response.ErrorConflict(c, "sample and pipeline are fixed for a submitted task")
+			return
+		}
+		req.Pipeline = ""
+	}
 	if v := strings.TrimSpace(req.InternalID); v != "" {
 		task.InternalID = v
 	}
 	if v := strings.TrimSpace(req.Pipeline); v != "" {
 		task.Pipeline = v
 	}
-	if req.Remark != "" {
-		task.Remark = strings.TrimSpace(req.Remark)
+	if req.Remark != nil {
+		task.Remark = strings.TrimSpace(*req.Remark)
 	}
-	res := db.Model(&task).Where("interpretation_completed_at IS NULL").Select("internal_id", "pipeline", "remark").Updates(&task)
+	res := db.Model(&task).Where("interpretation_completed_at IS NULL AND status = ? AND execution_attempt_id IS NOT DISTINCT FROM ?", task.Status, task.ExecutionAttemptID)
+	if task.Origin == "zhiji" {
+		res = res.Select("remark").Updates(&task)
+	} else {
+		res = db.Model(&task).Where("interpretation_completed_at IS NULL").Select("internal_id", "pipeline", "remark").Updates(&task)
+	}
 	if res.Error == nil && res.RowsAffected == 0 {
 		response.ErrorConflict(c, "interpretation is locked or task has changed")
 		return
@@ -229,13 +278,29 @@ func (h *TaskHandler) Delete(c *gin.Context) {
 		return
 	}
 	id := strings.TrimSpace(c.Param("id"))
-	res := applyOrgScope(db, c, h.deps).Where("interpretation_completed_at IS NULL").Where("id = ? OR uuid = ?", id, id).Delete(&coremodel.Task{})
-	if res.Error != nil {
-		response.ErrorInternal(c, "failed to delete task")
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var task coremodel.Task
+		if err := applyOrgScope(tx, c, h.deps).Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? OR uuid = ?", id, id).First(&task).Error; err != nil {
+			return err
+		}
+		if task.InterpretationCompletedAt != nil || task.Status == coremodel.TaskStatusRunning ||
+			task.ExecutionPhase == "terminating" || task.ResultImportStatus == coremodel.ResultImportStatusRunning {
+			return errConflict
+		}
+		if task.Origin == "zhiji" {
+			if err := tx.Where("task_uuid = ?", task.UUID).Delete(&coremodel.TaskDataAsset{}).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Delete(&task).Error
+	})
+	if errors.Is(err, errConflict) || errors.Is(err, gorm.ErrRecordNotFound) {
+		response.ErrorConflict(c, "task missing, active or locked")
 		return
 	}
-	if res.RowsAffected == 0 {
-		response.ErrorConflict(c, "task missing or interpretation locked")
+	if err != nil {
+		response.ErrorInternal(c, "failed to delete task")
 		return
 	}
 	response.Success(c, gin.H{"deleted": true})

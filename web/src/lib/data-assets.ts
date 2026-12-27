@@ -302,7 +302,7 @@ async function uploadSessionFile(
 ): Promise<void> {
   throwIfAborted(signal);
   await startUpload(session.file_id, { signal });
-  if (session.storage_type === 'presigned' && file.size >= MULTIPART_THRESHOLD_BYTES) {
+  if (file.size >= MULTIPART_THRESHOLD_BYTES) {
     await uploadMultipartFile(file, session, onProgress, limiter, onMultipartState, signal);
     return;
   }
@@ -501,11 +501,13 @@ export async function resumeDataFiles(
           update(item, file, file.size);
           return { fileId: item.fileId, cancelled: false };
         }
-        if (remote.provider && remote.provider !== 's3') {
-          throw new LocalizedError("display.pUsesLocalStorageUploadsCannotResume3ed5fd", {p0: file.name});
-        }
-        if (file.size >= MULTIPART_THRESHOLD_BYTES) {
-          await uploadSessionFile(file, { file_id: item.fileId, upload_url: '', storage_type: 'presigned' }, (bytes) => update(item, file, bytes), globalUploadLimiter, (sessionId, completedParts) => {
+        if (remote.provider === 'local' || file.size >= MULTIPART_THRESHOLD_BYTES) {
+          const local = remote.provider === 'local';
+          await uploadSessionFile(file, {
+            file_id: item.fileId,
+            upload_url: local ? localUploadURL(item.fileId) : '',
+            storage_type: local ? 'local' : 'presigned',
+          }, (bytes) => update(item, file, bytes), globalUploadLimiter, (sessionId, completedParts) => {
             callbacks?.onMultipartState?.(item.fileId, sessionId, completedParts);
           }, signal);
           return { fileId: item.fileId, cancelled: false };
@@ -564,8 +566,8 @@ export function updateDataAsset(id: string, internalId: string): Promise<DataAss
 export async function retryDataAsset(id: string, file: File, onProgress?: (value: number) => void, signal?: AbortSignal): Promise<DataAsset> {
   throwIfAborted(signal);
   const remote = await getDataAssetUploadStatus(id, { signal });
-  if (remote.provider === 's3' && file.size >= MULTIPART_THRESHOLD_BYTES) {
-    await uploadSessionFile(file, { file_id: id, upload_url: '', storage_type: 'presigned' }, (bytes) => {
+  if (file.size >= MULTIPART_THRESHOLD_BYTES) {
+    await uploadSessionFile(file, { file_id: id, upload_url: '', storage_type: remote.provider === 'local' ? 'local' : 'presigned' }, (bytes) => {
       onProgress?.(file.size > 0 ? Math.min(100, Math.round(bytes / file.size * 100)) : 100);
     }, globalUploadLimiter, undefined, signal);
   } else if (remote.provider === 's3') {
@@ -580,8 +582,6 @@ export async function retryDataAsset(id: string, file: File, onProgress?: (value
     }
     await confirmUpload(id, { signal });
   } else {
-    // Self-deployed local storage keeps the existing authenticated streaming
-    // endpoint. It deliberately never enters the S3 multipart path.
     await startUpload(id, { signal });
     await globalUploadLimiter.acquire(signal);
     try {

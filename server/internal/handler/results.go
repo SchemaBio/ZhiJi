@@ -74,7 +74,12 @@ func (h *ResultHandler) GetTaskSample(c *gin.Context) {
 		response.ErrorNotFound(c, "sample not found")
 		return
 	}
-	response.Success(c, sample)
+	items, err := sampleMatches(db, []model.Sample{sample})
+	if err != nil {
+		response.ErrorInternal(c, "failed to load sample data")
+		return
+	}
+	response.Success(c, items[0])
 }
 
 // ImportSummary triggers local import of a schema-somatic summary.json for a task.

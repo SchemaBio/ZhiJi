@@ -106,11 +106,12 @@ export function EditTaskModal({ isOpen, onClose, onSubmit, task }: EditTaskModal
         </div>
         <div>
           <label className="block text-xs text-fg-muted mb-1">{t("samples.internalIdadcd0f")}</label>
-          <Input value={formData.internalId} onChange={(e) => handleChange('internalId', e.target.value)} placeholder={t("samples.forExampleInt00b6e2")} required />
+          <Input disabled={task.origin === 'zhiji'} value={formData.internalId} onChange={(e) => handleChange('internalId', e.target.value)} placeholder={t("samples.forExampleInt00b6e2")} required />
         </div>
         <div>
           <label className="block text-xs text-fg-muted mb-1">{t("tasks.analysisPipeline22bb4b")}</label>
           <select
+            disabled={task.origin === 'zhiji'}
             value={formData.pipeline}
             onChange={(e) => handleChange('pipeline', e.target.value)}
             className="w-full px-3 py-2 border border-border-default rounded-md text-fg-default bg-canvas-default focus:outline-none focus:ring-2 focus:ring-accent-emphasis"

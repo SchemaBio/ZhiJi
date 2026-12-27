@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	octapp "github.com/SchemaBio/Octopus/pkg/app"
@@ -30,6 +31,14 @@ import (
 // Plugin registers the ZhiJi somatic oncology backend onto the Octopus kernel.
 type Plugin struct {
 	octapp.BasePlugin
+	runtimeOnce sync.Once
+	runtime     *service.Runtime
+}
+
+// The action endpoints wake the same worker that claims queued tasks.
+func (p *Plugin) localRuntime(deps *octapp.CoreDeps) *service.Runtime {
+	p.runtimeOnce.Do(func() { p.runtime = service.NewRuntime(deps) })
+	return p.runtime
 }
 
 // NewPlugin constructs the ZhiJi somatic plugin.
@@ -134,9 +143,17 @@ func (p *Plugin) RegisterCLICommands(cli *octapp.CLIRegistry) {
 	})
 }
 
+// StartWorkers enables execution only for self-hosted installations.
+func (p *Plugin) StartWorkers(ctx context.Context, deps *octapp.CoreDeps) ([]func(), error) {
+	if deps.DB == nil || deps.Config.IsSaaS() {
+		return nil, nil
+	}
+	return []func(){p.localRuntime(deps).Start(ctx)}, nil
+}
+
 // RegisterRoutes mounts ZhiJi's clean somatic API routes onto /api/v1 using
 // explicit Octopus CoreDeps (zero hidden global DB state).
-func (*Plugin) RegisterRoutes(_ *gin.Engine, v1 *gin.RouterGroup, deps *octapp.CoreDeps) error {
+func (p *Plugin) RegisterRoutes(_ *gin.Engine, v1 *gin.RouterGroup, deps *octapp.CoreDeps) error {
 	authMW := deps.AuthMiddleware
 	if authMW == nil {
 		authMW = middleware.JWTAuth(deps.Config, middleware.AuthOptions{Users: deps.Users})
@@ -213,6 +230,10 @@ func (*Plugin) RegisterRoutes(_ *gin.Engine, v1 *gin.RouterGroup, deps *octapp.C
 		projects.DELETE("/:id", projectHandler.Delete)
 	}
 
+	if !deps.Config.IsSaaS() {
+		handler.RegisterDataRoutes(v1, deps, authMW)
+	}
+
 	// Somatic samples
 	sampleHandler := handler.NewSampleHandler(deps)
 	samples := v1.Group("/samples")
@@ -240,6 +261,15 @@ func (*Plugin) RegisterRoutes(_ *gin.Engine, v1 *gin.RouterGroup, deps *octapp.C
 		tasks.GET("", taskHandler.List)
 		tasks.GET("/:id", taskHandler.Get)
 		tasks.POST("", taskHandler.Create)
+		if !deps.Config.IsSaaS() {
+			tasks.POST("/estimate", taskHandler.Estimate)
+			tasks.POST("/batch/preview", taskHandler.PreviewBatch)
+			tasks.POST("/batch", taskHandler.CreateBatch)
+			for _, action := range []string{"start", "stop", "retry"} {
+				tasks.POST("/:id/"+action, taskHandler.Action(p.localRuntime(deps), action))
+			}
+			tasks.POST("/:id/results/import/retry", taskHandler.Action(p.localRuntime(deps), "import-retry"))
+		}
 		tasks.PUT("/:id", taskHandler.Update)
 		tasks.PUT("/:id/interpretation-completion", taskHandler.SetInterpretationCompleted)
 		tasks.DELETE("/:id", taskHandler.Delete)

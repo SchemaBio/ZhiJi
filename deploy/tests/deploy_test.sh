@@ -59,6 +59,16 @@ sed -i '/^IGV_HG38_FASTA_PATH=/d' "$TEST_DIR/.env"
 [ "$(cat "$TEST_DIR/.generated/miniwdl-docker/config.json")" = '{}' ]
 [ -d "$TEST_DIR/data/parquet-cache" ]
 
+for invalid in ZHIJI_MAX_CONCURRENT=129 ZHIJI_RUNTIME_PROFILE=unknown DATA_SCAN_LOCAL_DIR=/; do
+  printf '%s\n' "$invalid" >>"$TEST_DIR/.env"
+  if (cd "$TEST_DIR" && PATH="$TEST_DIR/bin:$PATH" bash ./deploy.sh check >check.log 2>&1); then
+    echo "unexpectedly accepted $invalid" >&2
+    exit 1
+  fi
+  grep -Fq "${invalid%%=*} must be" "$TEST_DIR/check.log"
+  sed -i '$d' "$TEST_DIR/.env"
+done
+
 printf 'DEFAULT_EXECUTOR=slurm\n' >>"$TEST_DIR/.env"
 if (cd "$TEST_DIR" && PATH="$TEST_DIR/bin:$PATH" bash ./deploy.sh check >check.log 2>&1); then
   echo "missing Slurm config unexpectedly passed" >&2

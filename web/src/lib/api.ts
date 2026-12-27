@@ -755,6 +755,11 @@ export async function uploadPartToCOS(uploadURL: string, part: Blob, onProgress?
       finish(() => reject(new UploadCancelledError()));
     };
     xhr.open('PUT', safeUploadURL);
+    if (isBackendLocalUploadURL(safeUploadURL)) {
+      xhr.withCredentials = true;
+      const csrf = getCookie('csrf_token');
+      if (csrf) xhr.setRequestHeader('X-CSRF-Token', csrf);
+    }
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && onProgress) onProgress(Math.round((event.loaded / event.total) * 100));
@@ -786,12 +791,24 @@ export function initMultipartUpload(fileID: string, options?: ApiSignalOptions) 
   return api.post<MultipartInitResult>(`/v1/upload/files/${encodeURIComponent(fileID)}/multipart`, {}, options);
 }
 
-export function presignMultipartParts(fileID: string, sessionID: string, partNumbers: number[], options?: ApiSignalOptions) {
-  return api.post<MultipartPresignResult>(
+export async function presignMultipartParts(fileID: string, sessionID: string, partNumbers: number[], options?: ApiSignalOptions) {
+  const signed = await api.post<MultipartPresignResult>(
     `/v1/upload/files/${encodeURIComponent(fileID)}/multipart/${encodeURIComponent(sessionID)}/parts/presign`,
     { part_numbers: partNumbers },
     options,
   );
+  const remaining = new Set(partNumbers);
+  const invalid = () => new LocalizedError('interface.invalidUploadUrl24ca2f');
+  if (signed.session_id !== sessionID || signed.parts.length !== remaining.size) throw invalid();
+  const parts = signed.parts.map(part => {
+    const n = part.part_number;
+    if (!Number.isSafeInteger(n) || n < 1 || !remaining.delete(n)) throw invalid();
+    const local = '/v1/upload/local/' + encodeURIComponent(fileID) + '/multipart/' + encodeURIComponent(sessionID) + '/' + n;
+    if (part.url === local) return { ...part, url: apiResourceURL(local) };
+    if (!isAbsoluteHTTPURL(part.url) || isBackendLocalUploadURL(part.url)) throw invalid();
+    return part;
+  });
+  return { ...signed, parts };
 }
 
 export function recordMultipartPart(fileID: string, sessionID: string, partNumber: number, etag: string, size: number, options?: ApiSignalOptions) {

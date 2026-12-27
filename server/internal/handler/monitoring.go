@@ -12,6 +12,7 @@ import (
 	"github.com/SchemaBio/Octopus/pkg/taskengine"
 	"github.com/SchemaBio/ZhiJi/server/internal/model"
 	"github.com/SchemaBio/ZhiJi/server/internal/sepiida"
+	"github.com/SchemaBio/ZhiJi/server/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -36,11 +37,19 @@ func (h *ResultHandler) TaskProgress(c *gin.Context) {
 	out["phase_updated_at"] = task.PhaseUpdatedAt
 	out["result_import_attempts"] = task.ResultImportAttempts
 	out["result_imported_at"] = task.ResultImportedAt
+	if task.Origin == "zhiji" {
+		if task.Status == coremodel.TaskStatusFailed {
+			out["diagnostic_summary"] = taskDiagnostic(task.Error, "Workflow failed. Check the execution log.")
+		}
+		if task.ResultImportStatus == coremodel.ResultImportStatusFailed {
+			out["result_import_error"] = taskDiagnostic(task.ResultImportError, "Import failed. Check the workflow summary and result files.")
+		}
+	}
 	if h.deps.Sepiida != nil {
 		wf, steps, err := h.deps.Sepiida.GetWorkflowWithTasks(task.UUID, agentID(task))
 		if err != nil {
 			out["sepiida_query_unavailable"] = !errors.Is(err, sepiida.ErrNotFound)
-		} else if wf != nil && wf.UUID == task.UUID {
+		} else if service.CurrentWorkflow(task, wf) {
 			out["sepiida"] = gin.H{"id": wf.ID, "uuid": wf.UUID, "name": wf.Name, "status": wf.Status, "start_time": wf.StartTime, "end_time": wf.EndTime}
 			items := make([]gin.H, 0, len(steps))
 			for _, step := range steps {
@@ -63,12 +72,44 @@ func (h *ResultHandler) TaskProgress(c *gin.Context) {
 	response.Success(c, out)
 }
 
+// Never return raw OS paths or database errors to the browser.
+func taskDiagnostic(message, fallback string) string {
+	if strings.ContainsAny(message, "/\\\r\n") || len(message) > 180 {
+		return fallback
+	}
+	for _, prefix := range []string{
+		"workflow summary ", "missing PairCancer.summary", "missing TumorOnlyCancer.summary",
+		"invalid or unavailable workflow summary", "miniwdl: exit status", "workflow worker interrupted",
+		"sample expired", "tumor identifier", "normal identifier", "asset expired", "missing workflow file",
+		"read_1: multiple", "read_2: multiple", "normal_1: multiple", "normal_2: multiple",
+	} {
+		if strings.HasPrefix(message, prefix) {
+			return message
+		}
+	}
+	return fallback
+}
+
 func (h *ResultHandler) TaskLogs(c *gin.Context) {
 	task, _ := h.findTask(c)
 	if task == nil {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	if task.Origin == "zhiji" {
+		// A retry reuses the workflow UUID. Only read logs in this attempt.
+		if filepath.IsLocal(task.UUID) && filepath.IsLocal(task.ExecutionAttemptID) {
+			root := filepath.Join(h.deps.Config.Task.OutputDir, task.UUID, task.ExecutionAttemptID)
+			for _, file := range []string{filepath.Join("_LAST", "workflow.log"), "runner.log"} {
+				if content, err := taskengine.ReadTaskLogFile(root, file); err == nil && content != "" {
+					response.Success(c, content)
+					return
+				}
+			}
+		}
+		response.Success(c, "")
+		return
+	}
 	if h.deps.Sepiida != nil {
 		cfg := h.deps.Config.Sepiida
 		entry, err := sepiida.NewLogClient(cfg.ServerURL, cfg.QueryKey).GetWorkflowLog(c.Request.Context(), task.UUID, agentID(task))

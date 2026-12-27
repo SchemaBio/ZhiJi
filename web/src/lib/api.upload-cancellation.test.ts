@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isUploadCancelled, uploadPartToCOS, uploadToCOS } from './api';
+import { api, presignMultipartParts, isUploadCancelled, uploadPartToCOS, uploadToCOS } from './api';
 
 class MockXMLHttpRequest {
   static instances: MockXMLHttpRequest[] = [];
@@ -18,7 +18,8 @@ class MockXMLHttpRequest {
 
   open() {}
 
-  setRequestHeader() {}
+  withCredentials = false;
+  setRequestHeader = vi.fn();
 
   getResponseHeader(name: string) {
     return this.responseHeaders.get(name) ?? null;
@@ -44,9 +45,31 @@ describe('abortable COS uploads', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
+    document.cookie = 'csrf_token=; Max-Age=0; path=/';
     vi.unstubAllGlobals();
     MockXMLHttpRequest.instances = [];
     window.__ZHIJI_CONFIG__ = undefined;
+  });
+
+  it('binds local multipart URLs to the file and session, with credentials on the backend only', async () => {
+    window.__ZHIJI_CONFIG__ = { API_URL: '/api', BACKEND: 'octopus' };
+    document.cookie = 'csrf_token=fixture; path=/';
+    const url = '/v1/upload/local/file/multipart/session/2';
+    const post = vi.spyOn(api, 'post').mockResolvedValue({
+      session_id: 'session', parts: [{ part_number: 2, url }],
+    });
+    const result = await presignMultipartParts('file', 'session', [2]);
+    expect(result.parts[0].url).toBe('/api' + url);
+    vi.stubGlobal('XMLHttpRequest', MockXMLHttpRequest);
+    const promise = uploadPartToCOS(result.parts[0].url, new Blob(['part']));
+    const xhr = MockXMLHttpRequest.instances[0];
+    expect(xhr.withCredentials).toBe(true);
+    expect(xhr.setRequestHeader).toHaveBeenCalledWith('X-CSRF-Token', 'fixture');
+    xhr.onload?.();
+    await expect(promise).resolves.toBe('"etag-1"');
+    post.mockResolvedValue({ session_id: 'session', parts: [{ part_number: 2, url: url + '0' }] });
+    await expect(presignMultipartParts('file', 'session', [2])).rejects.toThrow();
   });
 
   it('aborts an ordinary XHR immediately and reports a user cancellation', async () => {

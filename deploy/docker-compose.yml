@@ -71,6 +71,9 @@ services:
       # Host-mirrored paths for MiniWDL sibling containers
       OUTPUT_DIR: ${DATA_ROOT:-./data}/output
       ARCHIVE_DIR: ${DATA_ROOT:-./data}/archive
+      DATA_SCAN_LOCAL_DIR: ${DATA_SCAN_LOCAL_DIR:+/mnt/zhiji-inbox}
+      ZHIJI_RUNTIME_PROFILE: ${ZHIJI_RUNTIME_PROFILE:-16C}
+      ZHIJI_MAX_CONCURRENT: ${ZHIJI_MAX_CONCURRENT:-1}
       STORAGE_LOCAL_DIR: ${DATA_ROOT:-./data}/uploads
       PARQUET_CACHE_DIR: ${DATA_ROOT:-./data}/parquet-cache
       TEMPLATE_DIR: ${WORKFLOW_HOST_DIR:-./workflows}
@@ -93,6 +96,7 @@ services:
       AI_ALLOW_PRIVATE_ENDPOINTS: ${AI_ALLOW_PRIVATE_ENDPOINTS:-false}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - ${DATA_SCAN_LOCAL_DIR:-${DATA_ROOT:-./data}/inbox}:/mnt/zhiji-inbox:ro
       - ${DATA_ROOT:-./data}:${DATA_ROOT:-./data}
       - ${WORKFLOW_HOST_DIR:-./workflows}:${WORKFLOW_HOST_DIR:-./workflows}
       - ${WORKFLOW_REFERENCE_DIR:-./database}:${WORKFLOW_REFERENCE_DIR:-./database}:ro

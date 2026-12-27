@@ -152,6 +152,18 @@ check_config() {
     *) die "DEFAULT_EXECUTOR must be local, slurm, or lsf" ;;
   esac
   export DEFAULT_EXECUTOR
+  case "${ZHIJI_RUNTIME_PROFILE:-16C}" in
+    local|16C|32C) ;;
+    *) die "ZHIJI_RUNTIME_PROFILE must be local, 16C, or 32C" ;;
+  esac
+  local concurrency="${ZHIJI_MAX_CONCURRENT:-1}"
+  [[ "$concurrency" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$concurrency" -le 128 ] ||
+    die "ZHIJI_MAX_CONCURRENT must be between 1 and 128"
+  if [ -n "${DATA_SCAN_LOCAL_DIR:-}" ]; then
+    [[ "$DATA_SCAN_LOCAL_DIR" = /* ]] && [ -d "$DATA_SCAN_LOCAL_DIR" ] &&
+      [ -r "$DATA_SCAN_LOCAL_DIR" ] && [ "$(realpath "$DATA_SCAN_LOCAL_DIR")" != / ] ||
+      die "DATA_SCAN_LOCAL_DIR must be a dedicated readable absolute directory"
+  fi
 
   [[ "$INSTALL_ROOT" = /* ]] || die "INSTALL_ROOT must be an absolute path"
   [[ "$DATA_ROOT" = /* ]] || die "DATA_ROOT must be an absolute path"

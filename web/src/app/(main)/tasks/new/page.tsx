@@ -18,7 +18,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { PageContent } from '@/components/layout';
-import { Input, Select, FormItem, Checkbox } from '@schema/ui-kit';
+import { Input, Select, FormItem } from '@schema/ui-kit';
 import { Coins } from 'lucide-react';
 import { tasksApi } from '@/lib/tasks';
 import {
@@ -49,8 +49,6 @@ export default function NewAnalysisPage() {
   const [selectedPipeline, setSelectedPipeline] = React.useState('');
 
   const [taskName, setTaskName] = React.useState('');
-  const [enableCNV, setEnableCNV] = React.useState(true);
-  const [enableSV, setEnableSV] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [retentionAcknowledged, setRetentionAcknowledged] = React.useState(false);
   const [formError, setFormError] = React.useState('');
@@ -188,8 +186,6 @@ export default function NewAnalysisPage() {
         remark: taskName,
         inputs: isVCF || isRNA ? {} : {
           ...(normalSampleId ? { normal_sample_id: normalSampleId } : {}),
-          enable_cnv: enableCNV,
-          enable_sv: enableSV,
         },
       });
       router.push(`/tasks/${encodeURIComponent(task.id)}`);
@@ -250,22 +246,6 @@ export default function NewAnalysisPage() {
             placeholder={t("tasks.taskNotesOptional477837")}
           />
         </FormItem>
-
-        {!isVCF && !isRNA && <div>
-          <h3 className="text-sm font-medium text-fg-default mb-3">{t("tasks.advancedOptions378a54")}</h3>
-          <div className="flex flex-wrap gap-x-5 gap-y-3">
-            <Checkbox
-              checked={enableCNV}
-              onCheckedChange={(checked) => setEnableCNV(checked === true)}
-              label={t("tasks.enableCnvAnalysisf42731")}
-            />
-            <Checkbox
-              checked={enableSV}
-              onCheckedChange={(checked) => setEnableSV(checked === true)}
-              label={t("tasks.enableSvAnalysisc73efc")}
-            />
-          </div>
-        </div>}
 
       </section>
       <aside className="yj-panel min-w-0 space-y-5 p-5" aria-label={t("tasks.taskEstimateAndSubmission7f6c48")}>

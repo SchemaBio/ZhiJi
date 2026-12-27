@@ -48,6 +48,9 @@ func NormalizePermissions(values []string) ([]string, error) {
 
 // Sample represents a tumor or matched-normal biospecimen tracked by ZhiJi.
 type Sample struct {
+	Read1AssetID      string         `json:"-" gorm:"size:36"`
+	Read2AssetID      string         `json:"-" gorm:"size:36"`
+	MatchDisabled     bool           `json:"-" gorm:"default:false"`
 	ID                uint           `json:"-" gorm:"primaryKey"`
 	UUID              string         `json:"id" gorm:"uniqueIndex;size:36;not null"`
 	InternalID        string         `json:"internal_id" gorm:"size:100;index;not null"`

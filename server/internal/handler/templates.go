@@ -2,7 +2,9 @@ package handler
 
 import (
 	octapp "github.com/SchemaBio/Octopus/pkg/app"
+	"github.com/SchemaBio/Octopus/pkg/coremodel"
 	"github.com/SchemaBio/Octopus/pkg/response"
+	"github.com/SchemaBio/ZhiJi/server/internal/service"
 	"github.com/SchemaBio/ZhiJi/server/internal/workflow"
 	"github.com/gin-gonic/gin"
 )
@@ -17,7 +19,11 @@ func NewTemplateHandler(deps *octapp.CoreDeps) *TemplateHandler {
 }
 
 func (h *TemplateHandler) ListTemplates(c *gin.Context) {
-	response.Success(c, workflow.List())
+	entries := workflow.List()
+	for i := range entries {
+		h.checkResources(&entries[i])
+	}
+	response.Success(c, entries)
 }
 
 func (h *TemplateHandler) GetTemplate(c *gin.Context) {
@@ -26,11 +32,12 @@ func (h *TemplateHandler) GetTemplate(c *gin.Context) {
 		response.ErrorNotFound(c, "template not found")
 		return
 	}
+	h.checkResources(&entry)
 	response.Success(c, entry)
 }
 
 func (h *TemplateHandler) ListPipelines(c *gin.Context) {
-	response.Success(c, workflow.List())
+	h.ListTemplates(c)
 }
 
 func (h *TemplateHandler) GetPipeline(c *gin.Context) {
@@ -39,5 +46,20 @@ func (h *TemplateHandler) GetPipeline(c *gin.Context) {
 		response.ErrorNotFound(c, "pipeline not found")
 		return
 	}
+	h.checkResources(&entry)
 	response.Success(c, entry)
+}
+
+func taskExecutor(deps *octapp.CoreDeps) coremodel.ExecutorType {
+	return coremodel.ExecutorType(firstNonEmpty(deps.Config.Task.DefaultExecutor, "local"))
+}
+
+func (h *TemplateHandler) checkResources(entry *workflow.Entry) {
+	if entry.Planned || h.deps.Config.IsSaaS() {
+		return
+	}
+	if _, _, err := service.ResolveWorkflowPaths(h.deps.Config, *entry, taskExecutor(h.deps)); err != nil {
+		entry.ResourceAvailable = false
+		entry.ResourceError = err.Error()
+	}
 }

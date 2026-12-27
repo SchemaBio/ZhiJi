@@ -56,9 +56,17 @@ pnpm dev                    # 默认监听 :3002
 - 在容器内设置 `IGV_HG19_FASTA_PATH` 或 `IGV_HG38_FASTA_PATH`，并确保同目录有对应的 `.fai` 文件。参考文件及导入时记录的轨道文件需在服务进程中可读。浏览器可以回看当前结果版本下已保存的位点截图。
 - 自部署的 `ARCHIVE_DIR` 应持久化并限制访问权限。`igv-snapshots` 保存截图，`result-packages` 缓存 ZIP。BAM 及其索引单独下载。当前未自动清理这些缓存，部署时应纳入数据留存管理。
 - `preview` 只监听本机，默认允许前端来源 `http://localhost:3002`。可用 `--cors-origin` 指定其他开发地址。预览的关注记录、锁定和筛选预设随进程结束清空，截图与 ZIP 保留在 `--data-dir` 下。
-- 任务页面支持读取数据库状态、Sepiida 运行信息和日志。自部署服务尚未接通上传存储和任务自动调度。已完成流程的结果可用 `zhiji-server import-somatic` 导入。
+- 任务页面支持读取数据库状态、Sepiida 运行信息和日志。自部署服务可在测序文件到齐后自动执行任务并导入结果。已完成流程的结果可用 `zhiji-server import-somatic` 导入。
 
-可将 `ZHIJI_TEST_POSTGRES_DSN` 指向独立测试库，再执行 `go test -count=1 ./internal/somatic -run TestPostgresWorkbench` 验证数据库接口。测试在临时 schema 中运行，结束后回滚。
+## 自部署任务与数据
+
+1. 在 `deploy/.env` 设置 `WORKFLOW_HOST_DIR` 和 `WORKFLOW_REFERENCE_DIR`。单样本流程使用 `main_tumor_only.wdl`，配对流程使用 `main_pair.wdl`。服务会检查执行器配置、运行参数、FASTA 和索引、`vep/` 与 `schema_bundle/`。资源不全的流程无法提交。RNA 融合仍在规划中，VCF 注释需要对应的 WDL。
+2. 在数据中心上传 FASTQ 文件，或先创建任务等待文件到齐。仅当同一样本编号下有唯一、校验通过的 R1 与 R2 时自动配对。多组文件需在样本页指定配对。任务提交后绑定的文件在重试时保持不变。批量创建请使用任务页下载的 XLSX 模板，每次最多 100 行、2 MiB。任一行预检失败时整批跳过。运行时长按文件大小粗估，缺少数据时每个样本暂按 60 分钟计算。
+3. 可选设置 `DATA_SCAN_LOCAL_DIR` 为专用的主机收件目录。Compose 以只读方式挂载到 `/mnt/zhiji-inbox`。导入时填写容器内路径，服务会校验并复制到上传目录。留空时关闭本地路径导入。不要把密钥、数据库或其他用户数据放入收件目录。
+4. `ZHIJI_RUNTIME_PROFILE` 默认为 `16C`，也可使用 `local` 或 `32C`，对应 `conf/runtime.<配置>.json`。`ZHIJI_MAX_CONCURRENT` 在 Compose 中默认为 1，可设为 1 到 128。仅新建的自部署任务交由调度器执行。每次重跑使用独立输出目录。若工作流成功但入库失败，可修复结果后单独重试导入，成功后进入待解读状态。
+5. 工作流执行需要 MiniWDL、容器运行环境和相应的参考资源。部署时确保宿主机与容器内工作流、数据和参考目录的绝对路径一致，并符合执行器配置中的读写范围。Slurm 或 LSF 需另行提供相应的执行器程序和集群配置。
+
+可将 `ZHIJI_TEST_POSTGRES_DSN` 指向独立测试库，再执行 `go test -count=1 ./internal/somatic -run TestPostgresWorkbench` 验证数据库接口。测试会创建独立的临时 schema，模拟执行器进程并检查上传、任务状态和导入，结束后清理临时 schema。
 
 ## Docker
 

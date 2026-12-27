@@ -253,17 +253,21 @@ export interface TaskEstimateResponse {
 }
 
 export interface TaskBatchInputRow {
- vcf_asset_id?: string; vcf_sample_name?: string;
+  normal_sample_identifier?: string;
+  bed_asset_id?: string;
+  vcf_asset_id?: string;
+  vcf_sample_name?: string;
   row_number: number;
   sample_identifier: string;
   pedigree_id: string;
   pipeline_id: string;
   remark: string;
-  enable_cnv: boolean;
-  enable_sv: boolean;
+  enable_cnv?: boolean;
+  enable_sv?: boolean;
 }
 
 export interface TaskBatchPreviewRow extends TaskBatchInputRow {
+  status?: 'queued' | 'waiting_for_data';
   sample_id?: string;
   sample_internal_id?: string;
   pipeline_name?: string;

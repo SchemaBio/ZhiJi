@@ -34,6 +34,7 @@ func TestPostgresWorkbench(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sqlDB.Close()
+	t.Run("LocalExecution", func(t *testing.T) { testLocalExecution(t, dsn) })
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatal(tx.Error)
