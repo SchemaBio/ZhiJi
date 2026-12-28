@@ -49,6 +49,7 @@ function previewPage<T>(items: T[], params: { page?: string; page_size?: string 
   const offset = (page - 1) * pageSize;
   return { items: items.slice(offset, offset + pageSize), total: items.length, page, page_size: pageSize, total_pages: Math.ceil(items.length / pageSize) };
 }
+const previewDownloadTime = Date.now();
 let reportReadFails = false;
 export const previewReportFailure = () => { reportReadFails = true; };
 const pageReadFailures = new Set<string>();
@@ -68,8 +69,24 @@ export const api = {
     if(url.endsWith('/v1/data/config')) return {provider:'s3',retention_days:7,temporary:true,download_allowed:false,max_file_size_bytes:100_000_000_000};
     if(url.endsWith('/v1/upload/files/stats')) return {total:previewAssets.length,total_bytes:previewAssets.reduce((bytes, asset) => bytes + asset.file_size, 0),reserved_bytes:0};
     if(url.endsWith('/report-generations')) return ['ready','failed','pending'].map((state,i)=>({id:'synthetic-report-'+i,state,createdAt:'2026-10-08T09:00:00Z',errorCode:state==='failed'?'SYNTHETIC_TIMEOUT':'',contractVersion:'report-snapshot-v2'}));
-    if(url.endsWith('/downloads/active')) return [{id:'synthetic-quote',kind:'bam',filename:'DEMO-合成样本.bam',size_bytes:1_000_000_000,credits:1,charged_at:'2026-10-08T09:00:00Z',expires_at:'2026-10-10T00:00:00Z'}];
-    if(url.endsWith('/downloads')) return {attempt_id:'preview-attempt',zip_status:'ready',zip:{id:'synthetic-zip',filename:'DEMO-合成结果.zip',size_bytes:1000000,credits:1},bams:[{id:'synthetic-bam',filename:'DEMO-合成样本.bam',size_bytes:1_000_000_000,credits:1,role:'proband'}],missing:['mt_vcf'],bam_status:'available'};
+    if (url.endsWith('/downloads/active') || url.endsWith('/downloads')) {
+      const taskId = url.split('/')[3];
+      const fixture = findPreviewTaskFixture(taskId);
+      const tumor = fixture?.sample.internal_id ?? 'DEMO-0001';
+      const normal = fixture?.normalSample?.internal_id;
+      const zip = { id: 'synthetic-zip', filename: tumor + '.results.zip', size_bytes: 2450000, credits: 1 };
+      if (url.endsWith('/downloads/active')) {
+        return [{ ...zip, id: 'synthetic-quote', kind: 'zip', charged_at: new Date(previewDownloadTime).toISOString(), expires_at: new Date(previewDownloadTime + 3 * 3600000).toISOString() }];
+      }
+      const bams = fixture?.task.template === 'vcf2anno' ? [] : [
+        { id: 'synthetic-tumor', filename: tumor + '.dedup.bam', size_bytes: 5240000000, credits: 6, role: 'tumor' },
+        ...(normal ? [{ id: 'synthetic-normal', filename: normal + '.dedup.bam', size_bytes: 2110000000, credits: 3, role: 'normal' }] : []),
+      ];
+      return {
+        attempt_id: 'preview-attempt', zip_status: 'ready', zip, bams, missing: [],
+        bam_status: bams.length ? 'available' : 'not_provided', bam_expires_at: new Date(previewDownloadTime + 7 * 86400000).toISOString(),
+      };
+    }
     if(url.endsWith('/v1/report-templates') && reportReadFails) { reportReadFails=false; throw new Error('合成预览：报告服务读取失败'); }
     if (url.endsWith('/v1/samples')) {
       const search = String(options?.params?.search ?? '').trim().toLowerCase();

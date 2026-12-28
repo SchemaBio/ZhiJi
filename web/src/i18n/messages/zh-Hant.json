@@ -230,6 +230,22 @@
     "quantityError": "請輸入 1～5000 的正整數。",
     "quantityHelp": "每次可申請 1～5000 積分，數量必須為正整數。"
   },
+  "saasDownloads": {
+    "idle": "按需打包",
+    "building": "打包中",
+    "ready": "已就緒",
+    "failed": "打包失敗",
+    "download": "下載原始 ZIP · {p0} 積分",
+    "pay": "支付 {p0} 積分並下載 ZIP",
+    "zipHint": "確認後自動打包，ZIP 就緒後才扣費並開始下載。",
+    "wait": "正在準備 ZIP。停止等待不會扣費，稍後可重新申請。",
+    "stop": "停止等待",
+    "incomplete": "ZIP 尚未就緒，本次未扣費。請稍後重試。",
+    "changed": "任務執行紀錄已更新，請重新確認要下載的檔案。",
+    "priceChanged": "費用已變更，請核對最新報價後再確認。",
+    "retention": "任務完成後保留 BAM {p0} 天",
+    "backup": "請及時備份。到期後無法下載 BAM 或使用 IGV 複核，已儲存的判讀紀錄不受影響。"
+  },
   "downloadDisplay": {
     "omitted": "查看未包含的輸出（{count} 項）",
     "catalogUnavailable": "暫時無法讀取下載清單，請稍後再試。",

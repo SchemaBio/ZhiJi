@@ -175,5 +175,9 @@ export function ReportTab({ taskId }: ReportTabProps) {
 
 export function FilesTab(props: ReportTabProps) {
   const isSaaS = getRuntimeBackendFlavor() === 'cuttlefish';
-  return <div className={`mx-auto w-full space-y-5 px-4 py-5 sm:px-6 ${isSaaS ? 'max-w-6xl' : 'max-w-7xl'}`}><ReferenceGenomeDownloads />{isSaaS ? <RawResultDownloads taskId={props.taskId} template={props.template} /> : <ReportTab {...props} />}</div>;
+  return <div className={`mx-auto w-full space-y-5 px-4 py-5 sm:px-6 ${isSaaS ? 'max-w-6xl' : 'max-w-7xl'}`}>
+    {isSaaS && <RawResultDownloads taskId={props.taskId} template={props.template} />}
+    <ReferenceGenomeDownloads />
+    {!isSaaS && <ReportTab {...props} />}
+  </div>;
 }

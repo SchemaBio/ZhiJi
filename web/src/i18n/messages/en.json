@@ -230,6 +230,22 @@
     "quantityError": "Enter a whole number from 1 to 5000.",
     "quantityHelp": "Request 1–5000 credits at a time, in whole numbers only."
   },
+  "saasDownloads": {
+    "idle": "On demand",
+    "building": "Preparing",
+    "ready": "Ready",
+    "failed": "Packaging failed",
+    "download": "Download original ZIP · {p0} credits",
+    "pay": "Pay {p0} and download ZIP",
+    "zipHint": "Confirm to prepare the ZIP. You will be charged and the download will start once the archive is ready.",
+    "wait": "Preparing your ZIP. You can stop waiting at no charge and request it later.",
+    "stop": "Stop waiting",
+    "incomplete": "The ZIP is not ready. You were not charged. Please try again later.",
+    "changed": "The task has a new run. Check the files before requesting another download.",
+    "priceChanged": "The price changed. Review the updated cost before confirming.",
+    "retention": "BAM files are kept for {p0} days after completion",
+    "backup": "Back up your files before they expire. BAM downloads and IGV review will then be unavailable. Saved interpretations are unaffected."
+  },
   "downloadDisplay": {
     "omitted": "{count, plural, one {View # omitted output} other {View # omitted outputs}}",
     "catalogUnavailable": "The download list is unavailable. Try again later.",

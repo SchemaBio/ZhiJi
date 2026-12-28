@@ -230,6 +230,22 @@
     "quantityError": "请输入 1～5000 的正整数。",
     "quantityHelp": "每次可申请 1～5000 积分，数量必须为正整数。"
   },
+  "saasDownloads": {
+    "idle": "按需打包",
+    "building": "打包中",
+    "ready": "已就绪",
+    "failed": "打包失败",
+    "download": "下载原始 ZIP · {p0} 积分",
+    "pay": "支付 {p0} 积分并下载 ZIP",
+    "zipHint": "确认后自动打包，ZIP 就绪后才扣费并开始下载。",
+    "wait": "正在准备 ZIP。停止等待不会扣费，稍后可重新申请。",
+    "stop": "停止等待",
+    "incomplete": "ZIP 尚未就绪，本次未扣费。请稍后重试。",
+    "changed": "任务执行记录已更新，请重新确认要下载的文件。",
+    "priceChanged": "费用已变更，请核对最新报价后再确认。",
+    "retention": "任务完成后保留 BAM {p0} 天",
+    "backup": "请及时备份。到期后无法下载 BAM 或使用 IGV 复核，已保存的判读记录不受影响。"
+  },
   "downloadDisplay": {
     "omitted": "查看未包含的输出（{count} 项）",
     "catalogUnavailable": "暂时无法读取下载列表，请稍后重试。",

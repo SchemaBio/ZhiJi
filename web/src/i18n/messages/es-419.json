@@ -230,6 +230,22 @@
     "quantityError": "Ingresa un número entero del 1 al 5000.",
     "quantityHelp": "Solicita entre 1 y 5000 créditos por vez, solo en números enteros."
   },
+  "saasDownloads": {
+    "idle": "Bajo demanda",
+    "building": "Preparando",
+    "ready": "Listo",
+    "failed": "Error al comprimir",
+    "download": "Descargar ZIP original · {p0} créditos",
+    "pay": "Pagar {p0} y descargar ZIP",
+    "zipHint": "Confirma para preparar el ZIP. El cobro y la descarga se harán cuando esté listo.",
+    "wait": "Preparando el ZIP. Puedes dejar de esperar sin costo y solicitarlo más tarde.",
+    "stop": "Dejar de esperar",
+    "incomplete": "El ZIP aún no está listo. No se hizo ningún cobro. Inténtalo más tarde.",
+    "changed": "La tarea tiene una nueva ejecución. Revisa los archivos antes de solicitar otra descarga.",
+    "priceChanged": "El precio cambió. Revisa el costo actualizado antes de confirmar.",
+    "retention": "Los archivos BAM se conservan durante {p0} días tras finalizar la tarea",
+    "backup": "Guarda una copia antes del vencimiento. Después no podrás descargar los BAM ni revisarlos en IGV. Se conservan las interpretaciones guardadas."
+  },
   "downloadDisplay": {
     "omitted": "{count, plural, one {Ver # resultado omitido} other {Ver # resultados omitidos}}",
     "catalogUnavailable": "La lista de descargas no está disponible. Inténtalo más tarde.",
