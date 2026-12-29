@@ -291,6 +291,9 @@ func (h *TaskHandler) Delete(c *gin.Context) {
 				return err
 			}
 		}
+		if err := tx.Where("task_uuid = ?", task.UUID).Delete(&model.AssessmentDraft{}).Error; err != nil {
+			return err
+		}
 		return tx.Delete(&task).Error
 	})
 	if errors.Is(err, errConflict) || errors.Is(err, gorm.ErrRecordNotFound) {

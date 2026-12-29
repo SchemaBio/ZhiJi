@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"mime/multipart"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -91,6 +92,34 @@ func TestPostgresWorkbench(t *testing.T) {
 		return rec.Body.String()
 	}
 	taskURL := "/tasks/" + id
+	calls := 0
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		content := `{"summary":"review-draft","evidence":["depth=40"],"limitations":["unknown limit"]}`
+		json.NewEncoder(w).Encode(gin.H{"choices": []gin.H{{"message": gin.H{"content": content}}}})
+	}))
+	defer provider.Close()
+	t.Setenv("ZHIJI_AI_ENDPOINT", provider.URL)
+	t.Setenv("ZHIJI_AI_KEY", "")
+	t.Setenv("ZHIJI_AI_MODEL", "mock")
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
+	assessment := taskURL + "/results/assessment"
+	input := `{"table":"hotspot","rowId":"row1","version":"v1","attemptId":"a","facts":{"depth":"40"},"generate":true}`
+	read := strings.Replace(input, "true", "false", 1)
+	call("POST", assessment, strings.Replace(input, `"a"`, `"old"`, 1), 409)
+	call("POST", assessment, strings.Replace(input, "v1", "v0", 1), 409)
+	call("POST", assessment, read, 200)
+	if calls != 0 {
+		t.Fatal("lookup generated a draft")
+	}
+	for _, body := range []string{input, read, input} {
+		if !strings.Contains(call("POST", assessment, body, 200), "review-draft") {
+			t.Fatal("draft unavailable")
+		}
+	}
+	if calls != 1 || strings.Contains(call("POST", assessment, strings.Replace(read, "40", "45", 1), 200), "review-draft") {
+		t.Fatal("incorrect draft reuse")
+	}
 	completion := taskURL + "/interpretation-completion"
 	view := taskURL + "/results/tables/hotspot/views"
 	focus := taskURL + "/results/rows/hotspot/row1/focus"
@@ -101,6 +130,10 @@ func TestPostgresWorkbench(t *testing.T) {
 		t.Fatal("actor not persisted")
 	}
 	call("PUT", focus, edit, 409)
+	call("POST", assessment, strings.Replace(input, "40", "45", 1), 409)
+	if calls != 1 {
+		t.Fatal("locked task generated a draft")
+	}
 	call("DELETE", taskURL, "", 409)
 	call("PUT", taskURL, `{"remark":"locked"}`, 409)
 	call("POST", taskURL+"/results/import", `{"summaryPath":"unavailable"}`, 409)

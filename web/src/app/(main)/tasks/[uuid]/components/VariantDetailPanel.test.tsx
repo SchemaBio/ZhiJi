@@ -2,6 +2,7 @@ import * as React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { VariantDetailPanel } from './VariantDetailPanel';
+import { AssessmentContext } from './OncologyAssessment';
 import type { SNVIndel } from '../types';
 import { AIAssistanceProvider } from '@/components/providers/AIAssistanceProvider';
 import type { AIAssistanceAdapter } from '@/lib/ai-assistance';
@@ -345,4 +346,25 @@ it('keeps unsaved interpretation drafts separate when comparing variants', async
   view.rerender(<VariantDetailPanel {...props} variant={variant('A')} />);
   await waitFor(() => expect(editor()).toHaveValue('draft A'));
   expect(props.onSaveInterpretation).not.toHaveBeenCalled();
+});
+
+it('uses the tumor assessment instead of the legacy AI workflow on somatic tasks', () => {
+  render(<AssessmentContext.Provider value={{attemptId:'',version:'v1'}}>
+    <VariantDetailPanel taskId="task" isOpen onClose={vi.fn()}
+      variant={{...variant('test'), tumorDp:100, tumorAltAd:25, filter:'PASS'}} />
+  </AssessmentContext.Provider>);
+  expect(screen.getByText(/25.00%/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', {name:/AI/}));
+  expect(screen.getByText(/缺少结果批次/)).toBeInTheDocument();
+});
+
+it('shows a single assessment for a target-only hotspot without a variant call', () => {
+  render(<AssessmentContext.Provider value={{attemptId:'',version:'v1'}}>
+    <VariantDetailPanel taskId="task" table="hotspot" isOpen onClose={vi.fn()}
+      variant={{...variant('target'), hotspotTargetOnly:true, oncologyDetails:{
+        values:{status:'oncologyResults.lowCoverage',depth:0},
+      }}} />
+  </AssessmentContext.Provider>);
+  expect(screen.getByText(/热点覆盖不足/)).toBeInTheDocument();
+  expect(screen.getByText(/缺少结果批次/)).toBeInTheDocument();
 });

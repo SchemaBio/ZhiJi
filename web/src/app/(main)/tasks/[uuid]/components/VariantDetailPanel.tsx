@@ -6,6 +6,7 @@ import { useText } from '@/i18n/useText';
 import { resultHistoryReason } from '@/i18n/result-history';
 import { chineseText, translateUI, type TextTranslator } from '@/i18n/text';
 import { ActionButton, IconActionButton } from '@/components/shared/ActionButton';
+import { AssessmentContext, OncologyAssessment } from './OncologyAssessment';
 import { useInterpretationReadOnly } from './InterpretationLock';
 import * as React from 'react';
 import { WorkspaceInspector, InspectorTabs, type InspectorSection } from '@/components/shared/WorkspaceInspector';
@@ -362,6 +363,7 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
   const [interpretationSaving, setInterpretationSaving] = React.useState(false);
   const [interpretationError, setInterpretationError] = React.useState('');
   const [adjustmentHistory, setAdjustmentHistory] = React.useState<ResultRowAdjustmentEvent[]>([]);
+  const oncology = React.useContext(AssessmentContext);
   const readOnly = useInterpretationReadOnly();
 
   const content = React.useRef<HTMLDivElement>(null);
@@ -398,6 +400,8 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
   }, [taskId, table, variant?.id, isOpen]);
 
   if (!isOpen || !variant) return null;
+  const assessment = (ai: boolean) => <OncologyAssessment taskId={taskId} table={table} rowId={variant.id}
+    values={{...variant, ...variant.oncologyDetails?.details, ...variant.oncologyDetails?.values}} ai={ai} />;
 
   const effectiveAdopted = localAdoptedACMG ?? variant.adoptedACMG;
   const currentClassification = localClassification ?? variant.legacyAcmgClassification ?? variant.acmgClassification;
@@ -577,6 +581,7 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
             className="text-accent-fg hover:underline" onClick={() => onNavigate(link.tab, link.id, link.locus)}>{t('oncologyResults.related')} · {link.label}</button>)}
         </div>}
 
+        {oncology && variant.hotspotTargetOnly && <div className="yj-inspector-content">{assessment(true)}</div>}
         {!variant.hotspotTargetOnly && <>
         {/* 内容区域 */}
         <InspectorTabs
@@ -590,7 +595,8 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
         <div ref={content} id="variant-inspector-content" role="tabpanel" aria-labelledby={`variant-inspector-${section}`} className="yj-inspector-content">
           {/* 1. 总览 */}
           <section hidden={section !== 'overview'}>
-            <VariantAssessmentOverview
+            {oncology && assessment(false)}
+            {(!oncology || table === 'germline') && <VariantAssessmentOverview
               variant={{
                 ...variant,
                 adoptedACMG: effectiveAdopted,
@@ -602,7 +608,7 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
               aiError={aiError}
               onCalculator={() => setSection('acmg')}
               onAdoptSource={handleAdoptSource}
-            />
+            />}
           </section>
 
           {/* 2. 注释 */}
@@ -696,7 +702,7 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
           </section>
 
           {/* 4. AI 评估 */}
-          <section hidden={section !== 'ai'} className="space-y-4">
+          {oncology ? (section === 'ai' && assessment(true)) : <section hidden={section !== 'ai'} className="space-y-4">
             <div className="flex items-center justify-between gap-3 border-b border-border-subtle pb-3">
               <div className="flex items-center gap-2 min-w-0">
                 <Sparkles className="w-4 h-4 text-accent-fg shrink-0" />
@@ -798,7 +804,7 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
                 <p className="text-xs">{t('assessmentDisplay.variantAIHelp')}</p>
               </div>
             )}
-          </section>
+          </section>}
 
           {/* 5. ACMG 计算器 */}
           <section hidden={section !== 'acmg'}>

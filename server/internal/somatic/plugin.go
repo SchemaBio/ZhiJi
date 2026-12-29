@@ -304,6 +304,7 @@ func (p *Plugin) RegisterRoutes(_ *gin.Engine, v1 *gin.RouterGroup, deps *octapp
 			results.GET("/context", resultHandler.GetContext)
 			results.GET("/qc", resultHandler.GetQC)
 			results.GET("/oncology/:tab", resultHandler.GetOncologyTab)
+			results.POST("/assessment", resultHandler.Assessment)
 
 			// Parquet query & browser DuckDB-Wasm endpoints
 			results.GET("/parquet/:table", resultHandler.GetBrowserDataset)

@@ -34,3 +34,12 @@ it('compares mutant and wild-type predictions without filling missing evidence',
   expect(comparison.getByText('38')).toBeInTheDocument();
   expect(comparison.getByText('510')).toBeInTheDocument();
 });
+
+it('opens the assessment from a fusion row without assuming an execution attempt', () => {
+  render(<OncologyResultInspector {...props} tab="fusion" row={{
+    id: 'fusion-1', values: { gene5:'example', gene3:'partner', splitReads:0, spanningPairs:0 },
+  }} />);
+  expect(screen.getByText(/两类融合支持读段均为零/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: /AI/ }));
+  expect(screen.getByText(/缺少结果批次/)).toBeInTheDocument();
+});

@@ -745,6 +745,13 @@ func previewRouter(store *previewStore, dataDir, corsOrigin, now string) *gin.En
 	// Task Results
 	res := v1.Group("/tasks/:id/results")
 	{
+		res.POST("/assessment", func(c *gin.Context) {
+			if _, ok := store.tasks[c.Param("id")]; !ok {
+				response.ErrorNotFound(c, "task not found")
+				return
+			}
+			response.Success(c, gin.H{"enabled": false})
+		})
 		res.GET("/context", func(c *gin.Context) {
 			b, ok := store.tasks[c.Param("id")]
 			if !ok {

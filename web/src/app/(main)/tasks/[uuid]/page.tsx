@@ -10,6 +10,7 @@ import { IconActionButton } from '@/components/shared/ActionButton';
 
 
 import * as React from 'react';
+import { AssessmentContext } from './components/OncologyAssessment';
 import { InterpretationReadOnlyContext } from './components/InterpretationLock';
 import { useParams, useRouter } from 'next/navigation';
 import { PageContent } from '@/components/layout';
@@ -405,6 +406,11 @@ export default function AnalysisDetailPage() {
 
   return (
     <InterpretationReadOnlyContext.Provider value={!!task.interpretationCompletedAt || completionSaving}>
+    <AssessmentContext.Provider value={oncologyTabs ? {
+      attemptId: resultContext?.executionAttemptId ?? '',
+      version: resultContext?.version ?? '',
+      reference: resultContext?.reference.declaredId,
+    } : null}>
     <PageContent padded={false} className="h-full min-h-0 !overflow-hidden flex flex-col">
       <div className="shrink-0 border-b border-border-subtle bg-canvas-default px-3 pt-2 md:px-4">
       {/* 任务信息头部 */}
@@ -435,6 +441,7 @@ export default function AnalysisDetailPage() {
 		</ResultTabs></div>
       </div>
     </PageContent>
+    </AssessmentContext.Provider>
     </InterpretationReadOnlyContext.Provider>
   );
 }

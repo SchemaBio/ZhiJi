@@ -77,3 +77,15 @@ type ResultSavedView struct {
 	StateJSON string    `json:"stateJson" gorm:"type:text;not null;default:'{}'"`
 	UpdatedAt time.Time `json:"updatedAt" gorm:"autoUpdateTime;type:timestamptz"`
 }
+
+// AssessmentDraft is separate from reviewed adjustments and report data.
+type AssessmentDraft struct {
+	ID                 string `gorm:"primaryKey;size:64"`
+	TaskUUID           string `gorm:"index;size:36"`
+	ExecutionAttemptID string
+	TableKey           string
+	RowID              string
+	RequestedBy        string
+	ResultJSON         string
+	CreatedAt          time.Time
+}

@@ -1,5 +1,6 @@
 'use client';
 
+import { OncologyAssessment } from './OncologyAssessment';
 import { SomaticCNVPlot } from './SomaticCNVPlot';
 import { ResultNavigation, type ResultNavigationProps } from './ResultNavigation';
 import { useId, useState } from 'react';
@@ -151,7 +152,7 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
   const exonAffected = Number(row.details?.affectedExonsCount ?? NaN);
   const exonTotal = Number(row.details?.totalExons ?? NaN);
   const showExonBar = (tab === 'cnv-gene' || tab === 'cnv-exon') && section === 'overview' && Number.isFinite(exonAffected) && Number.isFinite(exonTotal) && exonTotal > 0;
-  const sections: InspectorSection[] = ['overview', 'annotation', 'evidence'];
+  const sections: InspectorSection[] = ['overview', 'annotation', 'evidence', 'ai'];
   if (oncologyReviewTables.has(tab)) sections.push('history');
 
   const used = new Set([layout.title, ...(layout.summary ?? []),
@@ -189,6 +190,8 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
     <InspectorTabs id={id} value={section} onChange={setSection} sections={sections} labels={{ overview: detail('overview') }} />
     <div key={row.id + section} id={id + '-content'} role="tabpanel" aria-labelledby={id + '-' + section} className="yj-inspector-content">
       <div className="space-y-4">
+        {(section === 'overview' || section === 'ai') && <OncologyAssessment taskId={taskId} table={tab}
+          rowId={row.id} values={{...row.details, ...row.values}} ai={section === 'ai'} />}
         {section === 'history' && <ResultChangeHistory taskId={taskId} table={tab} rowId={row.id} active revision={historyRevision} />}
         {cnv && (section === 'overview' || expanded) && <div hidden={section !== 'overview'}>
           <SomaticCNVPlot taskId={taskId} row={row} tab={tab} parquetTables={parquetTables}
@@ -279,7 +282,7 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
           <h4 className="border-b border-border-subtle pb-1 text-sm font-semibold">{detail('additionalAnnotation')}</h4>
           {renderFields(extras)}
         </section>}
-        {section !== 'history' && !presentedGroups.length && !showFraction && !showBreakpoints && !showPeptideComparison &&
+        {section !== 'ai' && section !== 'history' && !presentedGroups.length && !showFraction && !showBreakpoints && !showPeptideComparison &&
           !showSegments && !(section === 'evidence' && sourceLinks.length > 0) && !(section === 'annotation' && extras.length) && <p className="text-sm text-fg-muted">{t('history.notProvided071fb2')}</p>}
       </div>
     </div>

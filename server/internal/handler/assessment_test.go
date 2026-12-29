@@ -1,0 +1,42 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestAssessmentProvider(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
+	in := assessmentInput{Table: "fusion", RowID: "private-row", AttemptID: "private-attempt", Facts: map[string]string{"splitReads": "0", "gene5": "example"}}
+	if !in.valid() {
+		t.Fatal("rejected fusion")
+	}
+	in.Facts["sampleId"] = "private"
+	if in.valid() {
+		t.Fatal("accepted sample ID")
+	}
+	delete(in.Facts, "sampleId")
+	for _, valid := range []bool{true, false} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(raw), "private") || !strings.Contains(string(raw), "splitReads") || r.Header.Get("Authorization") != "Bearer test" {
+				t.Error("unexpected provider input")
+			}
+			content := "{\"summary\":\"unsupported\"}"
+			if valid {
+				content = `{"summary":"review","evidence":["splitReads=0"],"limitations":["missing breakpoint"]}`
+			}
+			json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": content}}}})
+		}))
+		got, err := assess(context.Background(), server.URL, "test", "model", in)
+		server.Close()
+		if (err == nil) != valid || (valid && got.Summary != "review") {
+			t.Fatalf("valid=%v got=%+v err=%v", valid, got, err)
+		}
+	}
+}

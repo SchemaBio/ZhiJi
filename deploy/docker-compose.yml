@@ -96,7 +96,12 @@ services:
       SEPIIDA_URL: http://sepiida-server:9090
       SEPIIDA_QUERY_KEY: ${SEPIIDA_QUERY_KEY:?run deploy.sh init}
 
-      # AI runtime (disabled until somatic AI engines are registered)
+      # Optional self-hosted interpretation drafts (OpenAI-compatible chat endpoint)
+      ZHIJI_AI_ENDPOINT: ${ZHIJI_AI_ENDPOINT:-}
+      ZHIJI_AI_MODEL: ${ZHIJI_AI_MODEL:-}
+      ZHIJI_AI_KEY: ${ZHIJI_AI_KEY:-}
+
+      # Octopus AI runtime
       AI_ENABLED: "false"
       AI_MASTER_KEY: ${AI_MASTER_KEY:?run deploy.sh init}
       AI_ALLOW_PRIVATE_ENDPOINTS: ${AI_ALLOW_PRIVATE_ENDPOINTS:-false}

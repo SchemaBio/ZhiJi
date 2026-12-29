@@ -85,6 +85,7 @@ func SomaticModels() []interface{} {
 		&ResultDataset{},
 		&ResultArtifact{},
 		&ResultRowAdjustment{},
+		&AssessmentDraft{},
 		&ResultRowAdjustmentEvent{},
 		&ResultSavedView{},
 		&ReportTemplate{},
