@@ -41,6 +41,37 @@ it('exposes local information import and template download only for self-hosting
  expect(screen.queryByRole('button',{name:'下载模板'})).not.toBeInTheDocument();
 });
 
+it.each(['octopus', 'cuttlefish'])('keeps a separate upload action for the next pair in %s', async backend => {
+  mode.backend = backend;
+  uploads.activeUpload = { status: 'uploading', progress: 27, files: [
+    {fileId:'vcf', jobId:'first', fileName:'first.vcf', readType:'vcf', status:'uploading', progress:27},
+  ] };
+  uploads.startUpload.mockImplementation(async options => options.onAccepted());
+  vi.mocked(listDataAssets).mockResolvedValue({items:[],total:0,page:1,page_size:20,total_pages:0});
+  render(<DataCenterPage />);
+  await screen.findByText('暂无数据资产');
+  expect(screen.getByRole('button', {name:'查看上传 27%'})).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', {name:'上传数据'}));
+  const dialog = screen.getByRole('dialog');
+  const inputs = dialog.querySelectorAll('input[type=file]');
+  expect(inputs).toHaveLength(2);
+  expect(within(dialog).queryByRole('button', {name:'取消上传'})).toBeNull();
+  expect(within(dialog).getByText(/当前组会继续上传/)).toBeInTheDocument();
+  const pair = [new File(['1'], 'next_R1.fastq'), new File(['2'], 'next_R2.fastq')];
+  pair.forEach((file,i) => fireEvent.change(inputs[i], {target:{files:[file]}}));
+  fireEvent.change(within(dialog).getByPlaceholderText(/填写样本中心/), {target:{value:'next'}});
+  fireEvent.click(within(dialog).getByRole('button', {name:'加入上传队列'}));
+  expect(uploads.startUpload).toHaveBeenCalledWith(expect.objectContaining({read1:pair[0], read2:pair[1], internalId:'next'}));
+  expect(uploads.cancelUpload).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole('button', {name:'查看上传 27%'}));
+  const progress = screen.getByRole('dialog');
+  expect(within(progress).getByText('first.vcf')).toBeInTheDocument();
+  expect(progress.querySelector('input[type=file]')).toBeNull();
+  fireEvent.click(within(progress).getByRole('button', {name:'上传数据'}));
+  expect(screen.getByPlaceholderText(/填写样本中心/)).toHaveValue('');
+  expect(screen.queryByText('next_R1.fastq')).toBeNull();
+});
+
 it.each(['footer', 'close'])('allows hiding an active self-hosted upload via %s and reopening its progress', async control => {
  uploads.activeUpload={status:'uploading',progress:27,files:[],read1Name:'sample_R1.fastq.gz'};
  vi.mocked(listDataAssets).mockResolvedValue({items:[],total:0,page:1,page_size:20,total_pages:0});

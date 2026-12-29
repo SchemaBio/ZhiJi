@@ -198,6 +198,8 @@ func (h dataHandler) recordPart(c *gin.Context) {
 }
 
 func (h dataHandler) assemble(s cm.UploadMultipartSession, parts []cm.UploadMultipartPart) (string, error) {
+	stage, done := h.track(s.FileUUID, "assembling")
+	defer done()
 	if len(parts) != partCount(s) {
 		return "", fmt.Errorf("%w: missing parts", errBadUpload)
 	}
@@ -229,6 +231,7 @@ func (h dataHandler) assemble(s cm.UploadMultipartSession, parts []cm.UploadMult
 		if n != p.Size || p.ETag != hex.EncodeToString(sum.Sum(nil)) {
 			return "", fmt.Errorf("%w: part checksum mismatch", errBadUpload)
 		}
+		stage.bytes.Add(n)
 	}
 	if err := dst.Close(); err != nil {
 		return "", err

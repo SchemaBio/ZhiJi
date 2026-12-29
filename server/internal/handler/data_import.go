@@ -105,7 +105,7 @@ func (h dataHandler) localImport(c *gin.Context) {
 			return
 		}
 		defer os.Remove(staged)
-		if err := validateStaged(c.Request.Context(), staged, &a); err != nil {
+		if err := h.validateStaged(c.Request.Context(), staged, &a); err != nil {
 			uploadFailure(c, err)
 			return
 		}

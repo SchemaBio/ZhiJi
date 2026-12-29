@@ -65,6 +65,15 @@ func (h dataHandler) list(c *gin.Context) {
 }
 func (h dataHandler) get(c *gin.Context) {
 	if a, ok := h.asset(c); ok {
+		if v, found := h.processing.Load(a.UUID); found && a.Status == cm.FileStatusUploading && a.FileSize > 0 {
+			stage := v.(*uploadStage)
+			response.Success(c, struct {
+				cm.DataAsset
+				Stage   string `json:"processing_stage"`
+				Percent int64  `json:"processing_percent"`
+			}{a, stage.name, min(99, stage.bytes.Load()*100/a.FileSize)})
+			return
+		}
 		response.Success(c, a)
 	}
 }

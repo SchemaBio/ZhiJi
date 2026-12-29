@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	octapp "github.com/SchemaBio/Octopus/pkg/app"
@@ -23,10 +25,30 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-type dataHandler struct{ deps *octapp.CoreDeps }
+type dataHandler struct {
+	deps       *octapp.CoreDeps
+	processing *sync.Map
+}
+
+// The active request owns these counters. No per-chunk database writes.
+type uploadStage struct {
+	name  string
+	bytes atomic.Int64
+}
+
+func (s *uploadStage) Write(p []byte) (int, error) {
+	s.bytes.Add(int64(len(p)))
+	return len(p), nil
+}
+
+func (h dataHandler) track(id, name string) (*uploadStage, func()) {
+	stage := &uploadStage{name: name}
+	h.processing.Store(id, stage)
+	return stage, func() { h.processing.CompareAndDelete(id, stage) }
+}
 
 func RegisterDataRoutes(v1 *gin.RouterGroup, deps *octapp.CoreDeps, authMW gin.HandlerFunc) {
-	h := dataHandler{deps}
+	h := dataHandler{deps: deps, processing: &sync.Map{}}
 	api := v1.Group("", authMW, func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
 		if deps.Config == nil || deps.Config.IsSaaS() || deps.Config.Storage.Provider != "local" || deps.Config.Storage.LocalDir == "" {
@@ -325,13 +347,15 @@ func stageUpload(root string, src io.Reader, size int64) (string, error) {
 	}
 	return f.Name(), nil
 }
-func validateStaged(ctx context.Context, path string, a *cm.DataAsset) error {
+func (h dataHandler) validateStaged(ctx context.Context, path string, a *cm.DataAsset) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	digest, err := service.ValidateUpload(ctx, f, a.FileName, a.ReadType)
+	stage, done := h.track(a.UUID, "validating")
+	defer done()
+	digest, err := service.ValidateUpload(ctx, io.TeeReader(f, stage), a.FileName, a.ReadType)
 	if err != nil {
 		return uploadError{err}
 	}
@@ -366,7 +390,7 @@ func (h dataHandler) markFailed(c *gin.Context, a cm.DataAsset, session string) 
 }
 func (h dataHandler) publish(c *gin.Context, a cm.DataAsset, path, session string) {
 	defer os.Remove(path)
-	if err := validateStaged(c.Request.Context(), path, &a); err != nil {
+	if err := h.validateStaged(c.Request.Context(), path, &a); err != nil {
 		h.markFailed(c, a, session)
 		if session != "" {
 			h.cleanupSession(session)

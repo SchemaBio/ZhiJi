@@ -30,6 +30,8 @@ import {
 import { AppModal, FilePicker, HoverText, IdCell, MetricTile, ModalSectionHeading } from '@/components/shared';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { getRuntimeBackendFlavor } from '@/lib/runtime-config';
+import { processingLabel, type Processing } from '@/lib/upload-progress';
+import { UploadProgressDetails } from '@/components/layout/UploadProgressMenu';
 import { useUpload } from '@/components/providers/UploadProvider';
 import { ApiError } from '@/lib/api';
 import { sortPairedAssets } from '@/lib/data-asset-order';
@@ -61,7 +63,7 @@ function isPendingLocalRegistration(asset: DataAsset) {
   return asset.source === 'local_import' && asset.status === 'pending';
 }
 
-function assetStatus(asset: DataAsset, progress?: number, liveStatus?: 'uploading' | 'canceling' | 'cancelled' | 'completed' | 'failed' | 'deleted', t: TextTranslator = chineseText) {
+function assetStatus(asset: DataAsset, progress?: number, liveStatus?: 'uploading' | 'canceling' | 'cancelled' | 'completed' | 'failed' | 'deleted', t: TextTranslator = chineseText, stage?: Processing) {
   if (isPendingLocalRegistration(asset)) {
     const reason = asset.validation_code?.replace(/^local_import_/, '');
     return <span className="text-warning-fg" title={reason ? t('localDataImport.errors.' + reason) : undefined}>
@@ -74,15 +76,17 @@ function assetStatus(asset: DataAsset, progress?: number, liveStatus?: 'uploadin
   const isCanceling = liveStatus === 'canceling';
   const isCancelled = liveStatus === 'cancelled';
   const isActiveUpload = liveStatus === 'uploading' || (liveStatus === undefined && progress !== undefined && progress < 100);
+  const finalizing = isActiveUpload && progress === 100;
+  const percent = finalizing ? stage?.percent : progress;
   const isFailed = liveStatus === 'failed';
   const isSpinning = isCanceling || liveStatus === 'uploading' || (liveStatus === undefined && (isActiveUpload || asset.status === 'uploading' || asset.status === 'deleting'));
   return (
     <div className="min-w-[112px]">
       <span className={`inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium ${isCanceling || isCancelled ? statusMeta.deleting.className : isFailed ? statusMeta.failed.className : isActiveUpload ? statusMeta.uploading.className : meta.className}`}>
         <Icon className={`h-3.5 w-3.5 ${isSpinning ? 'animate-spin' : ''}`} />
-        {isCanceling ? t("data.canceling733d8c") : isCancelled ? t("admin.canceleda5ffdc") : isFailed ? t("admin.failed3e3c80") : isActiveUpload ? t("data.uploading2c0454", {p0: String(progress ?? 0)}) : localizeDisplay(meta.label, t)}
+        {isCanceling ? t("data.canceling733d8c") : isCancelled ? t("admin.canceleda5ffdc") : isFailed ? t("admin.failed3e3c80") : finalizing ? processingLabel(t, stage) : isActiveUpload ? t("data.uploading2c0454", {p0: String(progress ?? 0)}) : localizeDisplay(meta.label, t)}
       </span>
-      {isActiveUpload && <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-canvas-subtle"><div className="h-full bg-accent-emphasis transition-[width]" style={{ width: `${progress ?? 0}%` }} /></div>}
+      {isActiveUpload && percent !== undefined && <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-canvas-subtle"><div className="h-full bg-accent-emphasis transition-[width]" style={{ width: `${percent}%` }} /></div>}
     </div>
   );
 }
@@ -95,7 +99,7 @@ export default function DataCenterPage() {
    try { await downloadImportWorkbook(localDataTemplate(t.locale,config?.local_import_directory||'/data'), 'local-data-import.xlsx'); }
    catch (cause) { setError(errorText(cause, t)); }
   };
-  const { capacity, refreshCapacity, activeUpload, queuedCount = 0, retries = {}, retryFile, startUpload: runUpload, cancelFile, forgetFile, pruneFiles, markFileFailed, cancelUpload, clearUpload } = useUpload();
+  const { processing, capacity, refreshCapacity, activeUpload, queuedCount = 0, retries = {}, retryFile, startUpload: runUpload, cancelFile, forgetFile, pruneFiles, markFileFailed, cancelUpload, clearUpload } = useUpload();
   const [assets, setAssets] = React.useState<DataAsset[]>([]);
   const { visibleRecords: visibleAssets, pagination } = useRecordPagination(assets);
   const [config, setConfig] = React.useState<DataCenterConfig | null>(null);
@@ -108,10 +112,11 @@ export default function DataCenterPage() {
   const [hasLoaded, setHasLoaded] = React.useState(false);
   const [vcfMode,setVcfMode]=React.useState(false);
  const [typeFilter,setTypeFilter]=React.useState('');
- const [uploadOpen, setUploadOpen] = React.useState(false);
+  const [uploadOpen, setUploadOpen] = React.useState(false);
+  const [progressOpen, setProgressOpen] = React.useState(false);
   const [checkingCapacity, setCheckingCapacity] = React.useState(false);
   const admissionRef = React.useRef(false);
-  const [cancelUploadConfirmOpen, setCancelUploadConfirmOpen] = React.useState(false);
+  const [cancelJobId, setCancelJobId] = React.useState<string | null>(null);
   const [recoveryChecking, setRecoveryChecking] = React.useState(false);
   const [recoveryLookupFailed, setRecoveryLookupFailed] = React.useState(false);
   const [read1, setRead1] = React.useState<File | null>(null);
@@ -131,6 +136,10 @@ export default function DataCenterPage() {
   const uploadBusy = uploading || canceling;
   const activeUploadJobId = activeUpload?.files.find((file) => file.jobId)?.jobId;
   const progress = activeUpload?.progress ?? 0;
+  React.useEffect(() => {
+    if (!uploadBusy) setProgressOpen(false);
+    if (!uploadBusy || cancelJobId !== activeUploadJobId) setCancelJobId(null);
+  }, [uploadBusy, activeUploadJobId, cancelJobId]);
   const fileProgress = React.useMemo(
     () => activeUpload?.status === 'uploading'
       ? Object.fromEntries((activeUpload.files ?? []).filter((file) => file.status === 'uploading').map((file) => [file.fileId, file.progress]))
@@ -287,6 +296,18 @@ export default function DataCenterPage() {
     }
   };
 
+  const openUpload = (vcf: boolean) => {
+    if (admissionRef.current || canceling) return;
+    const resumeVCF = activeUpload?.status === 'needs_file' && activeUpload.files.some(file => file.readType === 'vcf');
+    setVcfMode(vcf || resumeVCF);
+    setRead1(null);
+    setRead2(null);
+    setInternalId('');
+    setUploadPolicyAcknowledged(false);
+    setProgressOpen(false);
+    setUploadOpen(true);
+  };
+
   const handleUpload = async () => {
     if (admissionRef.current) return;
     if (!read1 && !read2) { setError(t("data.selectAtLeastOneReadOrReadbc8cd9")); return; }
@@ -353,19 +374,16 @@ export default function DataCenterPage() {
   };
 
   const handleCancelUpload = async () => {
+    if (!cancelJobId || cancelJobId !== activeUploadJobId || !uploading) return;
     setError('');
     try {
       await cancelUpload();
-      setCancelUploadConfirmOpen(false);
-      setUploadOpen(false);
-      setRead1(null);
-      setRead2(null);
-      setInternalId('');
-      setUploadPolicyAcknowledged(false);
+      setProgressOpen(false);
       await load();
     } catch (err) {
-      setCancelUploadConfirmOpen(false);
       setError(err instanceof Error ? errorText(err, t) : t("data.unableToCancelUpload7c0a32"));
+    } finally {
+      setCancelJobId(null);
     }
   };
 
@@ -465,7 +483,7 @@ export default function DataCenterPage() {
     {
       id: 'status',
       header: t("admin.status62e951"),
-      accessor: (asset) => assetStatus(asset, retries[asset.id]?.progress ?? fileProgress[asset.id], retries[asset.id]?.status ?? fileLiveStatus[asset.id], t),
+      accessor: (asset) => assetStatus(asset, retries[asset.id]?.progress ?? fileProgress[asset.id], retries[asset.id]?.status ?? fileLiveStatus[asset.id], t, processing?.[asset.id]),
       width: 140,
       minWidth: 140,
     },
@@ -553,7 +571,10 @@ export default function DataCenterPage() {
           {t("data.storageIsFullDeleteUnusedDataOr56d3c8")}</div>
       )}
 
-      <p role="status" className="mb-3 text-sm text-fg-muted">{t("uploadExperience.queueHint", { p0: queuedCount })}</p>
+      <p role="status" className="mb-3 text-sm text-fg-muted">
+        {t("uploadExperience.queueHint", { p0: queuedCount })}
+        {uploading && progress === 100 && queuedCount > 0 && <span className="ml-2 text-accent-fg">{t('uploadExperience.afterProcessing')}</span>}
+      </p>
       <div className="yj-panel min-w-0 overflow-hidden">
         <div className="yj-panel-header flex-wrap gap-3 px-5 py-4">
           <div className="flex min-w-0 w-full sm:w-auto sm:min-w-[280px] flex-none sm:flex-1 items-center gap-2">
@@ -566,12 +587,21 @@ export default function DataCenterPage() {
             setTypeFilter(event.target.value);
             pagination.onPageChange(1);
           }}><option value="">{t('vcfAnnotation.allTypes')}</option><option value="vcf">{t('vcfAnnotation.vcfOnly')}</option><option value="fastq">{t('vcfAnnotation.fastqOnly')}</option></select>
-          <Button action="upload" disabled={canceling} onClick={()=>{setVcfMode(true);setRead1(null);setRead2(null);setUploadPolicyAcknowledged(false);setUploadOpen(true);}}>{t('vcfAnnotation.upload')}</Button>
+          <Button action="upload" disabled={canceling || checkingCapacity} onClick={() => openUpload(true)}>{t('vcfAnnotation.upload')}</Button>
           {getRuntimeBackendFlavor() !== 'cuttlefish' && <>
            <Button permission={null} action="download" disabled={!config?.local_import_directory} onClick={downloadLocalTemplate}>{t('samples.downloadTemplatea3afb2')}</Button>
            <Button permission={['data.manage','samples.write']} action="upload" disabled={!config?.local_import_directory} onClick={()=>setLocalImportOpen(true)}>{t('localDataImport.title')}</Button>
           </>}
-          <Button action="upload" variant="primary"  disabled={canceling} onClick={() => { if (!uploadBusy) { setUploadPolicyAcknowledged(false); setVcfMode(Boolean(activeUpload?.files.some(f=>f.readType==='vcf'))); } setUploadOpen(true); }}>{canceling ? t("data.canceling6bc0d6") : uploading ? t("data.viewUpload955ec2", {p0: String(progress)}) : t("data.uploadDatad1b00d")}</Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {uploadBusy && (
+              <Button action="view" variant="secondary" className="tabular-nums" onClick={() => setProgressOpen(true)}>
+                {canceling ? t("data.canceling6bc0d6") : progress === 100 ? t("uploadExperience.processing") : t("data.viewUpload955ec2", { p0: String(progress) })}
+              </Button>
+            )}
+            <Button action="upload" variant="primary" disabled={canceling || checkingCapacity} onClick={() => openUpload(false)}>
+              {t("data.uploadDatad1b00d")}
+            </Button>
+          </div>
         </div>
 
         {loading ? (
@@ -603,17 +633,21 @@ export default function DataCenterPage() {
         open={uploadOpen}
         size="large"
         title={t("data.uploadSequencingDataee326e")}
-        onOpenChange={(open) => { if (canceling && !open) return; setUploadOpen(open); if (!open && !uploadBusy) setUploadPolicyAcknowledged(false); }}
+        onOpenChange={(open) => { if (!checkingCapacity) setUploadOpen(open); }}
         footer={
           <>
-            {uploading && <Button action="upload" variant="danger" disabled={canceling || !activeUploadJobId} onClick={() => setCancelUploadConfirmOpen(true)}>{t("data.cancelUpload6b9dee")}</Button>}
-            <Button variant="secondary" disabled={canceling} onClick={() => { setUploadOpen(false); if (!uploadBusy) { setUploadPolicyAcknowledged(false); setInternalId(''); } }}>{uploadBusy ? t("data.hideInDataCenter16727b") : t("admin.cancel4d0b46")}</Button>
+            <Button variant="secondary" disabled={checkingCapacity} onClick={() => setUploadOpen(false)}>
+              {t("admin.cancel4d0b46")}
+            </Button>
             <Button action="upload" variant="primary" disabled={checkingCapacity || canceling || (storageQuotaReached && activeUpload?.status !== 'needs_file') || (!read1 && !read2) || Boolean(config?.temporary && !uploadPolicyAcknowledged)} onClick={() => void handleUpload()}>{checkingCapacity ? t("uploadCapacity.checking") : canceling ? t("data.cancelingf44a50") : uploading ? t("uploadExperience.addToQueue") : t("data.startUpload456565")}</Button>
           </>
         }
       >
         <div className="space-y-6">
           {error && <div role="alert" className="rounded-md border border-danger-muted bg-danger-subtle px-4 py-3 text-sm text-danger-fg">{error}</div>}
+          {uploading && <p role="status" className="rounded-md bg-accent-subtle px-3 py-2 text-sm text-accent-fg">
+            {t("uploadExperience.nextBatch", { count: queuedCount })}
+          </p>}
           {config?.temporary && <div className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100"><div className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{t("data.uploadedFilesAreDeletedAfter56abf0")}{config.retention_days} {t("data.daysSaasDoesNotOfferDownloadsMaximumab8001")}</span></div><Checkbox checked={uploadPolicyAcknowledged} disabled={canceling} onCheckedChange={(checked) => setUploadPolicyAcknowledged(checked === true)} label={t("data.iConfirm7bd7e7")} /></div>}
           {isSaaS && <div className="space-y-2 text-xs text-fg-muted"><div className="flex flex-wrap gap-x-5 gap-y-2"><span>{t("uploadCapacity.used")}: {formatBytes(totalBytes, t)} / {storageQuotaLabel}</span><span>{t("uploadCapacity.reserved")}: {formatBytes(reservedBytes, t)}</span><span>{t("uploadCapacity.available")}: {availableBytes === null ? t("data.unlimited725811") : formatBytes(availableBytes, t)}</span></div><p>{t("uploadCapacity.hint")}</p></div>}
           <section>
@@ -628,8 +662,29 @@ export default function DataCenterPage() {
               {!vcfMode && <div className="min-w-0"><span className="mb-1.5 block text-xs font-medium text-fg-muted">Read2（R2 FASTQ）</span><FilePicker label={t("data.readFiles88c0f2")} accept=".fastq,.fq,.fastq.gz,.fq.gz" file={read2} disabled={canceling} onChange={setRead2} /></div>}
             </div>
           </section>
-          {uploadBusy && <section className="border-t border-[var(--yj-border-subtle)] pt-5"><ModalSectionHeading icon={<Cloud className="h-4 w-4" />} title={canceling ? t("data.cancelingUpload5eb505") : t("data.uploadProgress211354")} description={canceling ? t("data.stoppingTransferAndCleaningObjectStoragePlease8085f0") : t("data.keepThisPageOpenCompletedFilesArecc7e43")} /><div className="mb-1.5 flex justify-between text-xs text-fg-muted"><span>{canceling ? t("data.canceling733d8c") : t("data.uploadingf8d6e4")}</span><span>{progress}%</span></div><div className="h-2 overflow-hidden rounded bg-canvas-subtle"><div className="h-full bg-accent-emphasis transition-[width]" style={{ width: `${progress}%` }} /></div></section>}
         </div>
+      </AppModal>
+
+      <AppModal
+        open={progressOpen && uploadBusy}
+        size="medium"
+        title={t("data.uploadProgress211354")}
+        onOpenChange={(open) => { if (!canceling) setProgressOpen(open); }}
+        footer={<>
+          {uploading && <Button action="stop" variant="danger" disabled={!activeUploadJobId}
+            onClick={() => setCancelJobId(activeUploadJobId ?? null)}>{t("data.cancelUpload6b9dee")}</Button>}
+          <Button variant="secondary" disabled={canceling} onClick={() => setProgressOpen(false)}>
+            {t("data.hideInDataCenter16727b")}
+          </Button>
+          <Button action="upload" variant="primary" disabled={canceling} onClick={() => openUpload(false)}>
+            {t("data.uploadDatad1b00d")}
+          </Button>
+        </>}
+      >
+        <UploadProgressDetails />
+        <p className="text-xs leading-5 text-fg-muted">
+          {canceling ? t("data.stoppingTransferAndCleaningObjectStoragePlease8085f0") : t("uploadExperience.navigationHint")}
+        </p>
       </AppModal>
 
       <AppModal
@@ -648,11 +703,11 @@ export default function DataCenterPage() {
       </AppModal>
 
       <AppModal
-        open={cancelUploadConfirmOpen}
+        open={!!cancelJobId && cancelJobId === activeUploadJobId && uploadBusy}
         size="small"
         title={t("data.cancelEntireUpload56f75f")}
-        onOpenChange={(open) => { if (!canceling) setCancelUploadConfirmOpen(open); }}
-        footer={<><Button action="upload" variant="secondary" disabled={canceling} onClick={() => setCancelUploadConfirmOpen(false)}>{t("data.continueUploadade9a3")}</Button><Button loading={canceling} loadingLabel={t("data.cancelingf44a50")} variant="danger" disabled={canceling} onClick={() => void handleCancelUpload()}>{t("data.confirmCancellationAndDeletiond7ceb6")}</Button></>}
+        onOpenChange={(open) => { if (!canceling && !open) setCancelJobId(null); }}
+        footer={<><Button action="upload" variant="secondary" disabled={canceling} onClick={() => setCancelJobId(null)}>{t("data.continueUploadade9a3")}</Button><Button loading={canceling} loadingLabel={t("data.cancelingf44a50")} variant="danger" disabled={canceling} onClick={() => void handleCancelUpload()}>{t("data.confirmCancellationAndDeletiond7ceb6")}</Button></>}
       >
         <p className="text-sm leading-6 text-fg-muted">{t("data.cancelTheEntireUploadAndDeleteAlla3c6d1")}</p>
       </AppModal>

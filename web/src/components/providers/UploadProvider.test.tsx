@@ -120,6 +120,22 @@ describe('UploadProvider cancellation lifecycle', () => {
     expect(mocks.deleteUploadJob).toHaveBeenCalledWith('job-1');
   });
 
+  it('keeps the next pair queued until the previous job has been deleted', async () => {
+    uploadMode = 'full';
+    let deleted!: () => void;
+    mocks.deleteUploadJob.mockImplementationOnce(() => new Promise<void>(resolve => { deleted = resolve; }));
+    render(<UploadProvider><Harness /></UploadProvider>);
+    fireEvent.click(screen.getByText('start'));
+    await waitFor(() => expect(mocks.uploadDataFiles).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText('start'));
+    fireEvent.click(screen.getByText('cancel-job'));
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('canceling:'));
+    expect(mocks.uploadDataFiles).toHaveBeenCalledTimes(1);
+    deleted();
+    await waitFor(() => expect(mocks.uploadDataFiles).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('state')).toHaveTextContent('uploading:file-r1-uploading');
+  });
+
   it('removes persisted terminal files and keeps an unfinished recovery record', async () => {
     window.localStorage.setItem('schema:active-upload:v1', JSON.stringify({
       status: 'completed',

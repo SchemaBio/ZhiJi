@@ -2,7 +2,7 @@ import * as React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { UploadProvider, useUpload } from '@/components/providers/UploadProvider';
-import { retryDataAsset, uploadDataFiles } from '@/lib/data-assets';
+import { getDataAssetUploadStatus, retryDataAsset, uploadDataFiles } from '@/lib/data-assets';
 import { UploadProgressMenu } from './UploadProgressMenu';
 
 // Keep the Radix trigger, portal and close behavior. jsdom has no layout
@@ -14,6 +14,7 @@ vi.mock('@radix-ui/react-popover', async importOriginal => ({
 
 vi.mock('@/lib/data-assets', () => ({
   uploadDataFiles: vi.fn(),
+  getDataAssetUploadStatus: vi.fn(),
   retryDataAsset: vi.fn(),
   getUploadStorageStats: vi.fn(),
 }));
@@ -31,7 +32,24 @@ function StartButtons() {
   </>;
 }
 
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => { window.localStorage.clear(); vi.clearAllMocks(); });
+
+it('shows server validation instead of 100% until the active pair settles', async () => {
+  vi.mocked(getDataAssetUploadStatus).mockResolvedValue({status:'uploading', processing_stage:'validating', processing_percent:42});
+  vi.mocked(uploadDataFiles).mockImplementationOnce(async (read1, _r2, _policy, _id, report, cb) => {
+    cb?.onStarted?.([{fileName:read1!.name, fileId:'processing', readType:'read1', status:'uploading', progress:100}]);
+    report(100);
+    return new Promise(() => {});
+  });
+  render(<UploadProvider><UploadProgressMenu /><StartButtons /></UploadProvider>);
+  fireEvent.click(screen.getByText('first'));
+  fireEvent.click(await screen.findByRole('button',{name:/上传进度.*服务端处理中/}));
+  fireEvent.click(screen.getByText('second'));
+  expect(await screen.findByText('校验文件 42%', {}, {timeout:3000})).toBeInTheDocument();
+  expect(screen.getByText(/处理结束后自动上传下一组/)).toBeInTheDocument();
+  expect(screen.queryByText('100%')).toBeNull();
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '42');
+});
 
 it('keeps the current percentage, file progress and waiting pairs available after leaving the data page', async () => {
   let report!: (value: number) => void;

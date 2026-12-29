@@ -2,6 +2,8 @@
 import { errorText } from '@/i18n/errors';
 
 import { useText } from '@/i18n/useText';
+import { getRuntimeBackendFlavor } from '@/lib/runtime-config';
+import type { Processing } from '@/lib/upload-progress';
 
 
 
@@ -19,6 +21,7 @@ import {
   retryDataAsset,
   uploadDataFiles,
   getUploadStorageStats,
+  getDataAssetUploadStatus,
   type UploadStorageStats,
   type UploadBatchResult,
   type UploadFileProgress,
@@ -56,6 +59,7 @@ interface QueuedUpload {
 }
 
 interface UploadContextValue {
+  processing: Record<string, Processing>;
   capacity: UploadStorageStats | null;
   refreshCapacity: () => Promise<UploadStorageStats>;
   queuedCount: number;
@@ -128,6 +132,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   const activeUploadRef = React.useRef<GlobalUploadState | null>(activeUpload);
   const uploadRunRef = React.useRef<UploadRun | null>(null);
   const queueRef = React.useRef<Promise<void>>(Promise.resolve());
+  const cancelPending = React.useRef<Promise<void> | null>(null);
   const nextQueuedUploadId = React.useRef(0);
   const [queuedUploads, setQueuedUploads] = React.useState<QueuedUpload[]>([]);
   const queuedCount = queuedUploads.length;
@@ -137,6 +142,37 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   const refreshCapacity = React.useCallback(() => capacityRef.current!.refresh(), []);
   const [retries, setRetries] = React.useState<UploadContextValue['retries']>({});
   const retryControllers = React.useRef(new Map<string, AbortController>());
+
+  // Byte transfer ends before the server has assembled and verified the file.
+  // Keep polling independent of unrelated progress events and route changes.
+  const [processing, setProcessing] = React.useState<Record<string, Processing>>({});
+  const processingIds = [
+    ...(activeUpload?.status === 'uploading' ? activeUpload.files
+      .filter(file => file.status === 'uploading' && file.progress >= 100).map(file => file.fileId) : []),
+    ...Object.keys(retries).filter(id => retries[id].status === 'uploading' && retries[id].progress >= 100),
+  ].join(',');
+  React.useEffect(() => {
+    setProcessing({});
+    if (!processingIds || getRuntimeBackendFlavor() !== 'octopus') return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      const next: Record<string, Processing> = {};
+      await Promise.all(processingIds.split(',').map(async id => {
+        try {
+          const info = await getDataAssetUploadStatus(id, { signal: controller.signal });
+          if (info.processing_stage && typeof info.processing_percent === 'number') {
+            next[id] = { stage: info.processing_stage, percent: info.processing_percent };
+          }
+        } catch { /* Only the upload request can complete or fail a transfer. */ }
+      }));
+      if (controller.signal.aborted) return;
+      setProcessing(next);
+      timer = setTimeout(poll, 2000);
+    };
+    timer = setTimeout(poll, 500);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [processingIds]);
 
   React.useEffect(() => {
     if (activeUpload?.status !== 'uploading' && queuedCount === 0 && !Object.values(retries).some(item => item.status === 'uploading')) return;
@@ -387,7 +423,10 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
       fileNames: [options.read1, options.read2].flatMap(file => file ? [file.name] : []),
     };
     setQueuedUploads(current => [...current, queuedUpload]);
-    const pending = queueRef.current.catch(() => undefined).then(() => {
+    const pending = queueRef.current.catch(() => undefined).then(async () => {
+      // Aborting requests releases the transfer before the server finishes
+      // deleting the job. Its cleanup must not clear the next batch's state.
+      if (cancelPending.current) await cancelPending.current.catch(() => undefined);
       setQueuedUploads(current => current.filter(upload => upload.id !== queuedUpload.id));
       if (ticket) capacityRef.current!.starting(ticket);
       return executeUpload(options, ticket);
@@ -457,7 +496,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     });
   }, [updateUploadState]);
 
-  const cancelUpload = React.useCallback(async () => {
+  const cancelCurrent = React.useCallback(async () => {
     const run = uploadRunRef.current;
     const state = activeUploadRef.current;
     if (!state) return;
@@ -499,6 +538,13 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     updateUploadState(null);
   }, [cleanupMultipartSessions, persist, updateUploadState, t]);
 
+  const cancelUpload = React.useCallback(() => {
+    if (!cancelPending.current) {
+      cancelPending.current = cancelCurrent().finally(() => { cancelPending.current = null; });
+    }
+    return cancelPending.current;
+  }, [cancelCurrent]);
+
   const clearUpload = React.useCallback(() => {
     const run = uploadRunRef.current;
     run?.controllers.forEach((controller) => controller.abort());
@@ -509,7 +555,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     setActiveUpload(null);
   }, [cleanupMultipartSessions, persist]);
 
-  return <UploadContext.Provider value={{ capacity, refreshCapacity, queuedCount, queuedUploads, retries, retryFile, activeUpload, canceling: activeUpload?.status === 'canceling', startUpload, cancelFile, forgetFile, pruneFiles, markFileFailed, cancelUpload, clearUpload }}>{children}</UploadContext.Provider>;
+  return <UploadContext.Provider value={{ processing, capacity, refreshCapacity, queuedCount, queuedUploads, retries, retryFile, activeUpload, canceling: activeUpload?.status === 'canceling', startUpload, cancelFile, forgetFile, pruneFiles, markFileFailed, cancelUpload, clearUpload }}>{children}</UploadContext.Provider>;
 }
 
 export function useUpload() {

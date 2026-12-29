@@ -837,7 +837,7 @@ export function deleteUploadJob(jobID: string): Promise<void> {
 }
 
 export function getDataAssetUploadStatus(fileID: string, options?: ApiSignalOptions) {
-  return api.get<{ status?: string; provider?: string }>(`/v1/data/assets/${encodeURIComponent(fileID)}`, options);
+  return api.get<{ status?: string; provider?: string; processing_stage?: 'assembling' | 'validating'; processing_percent?: number }>(`/v1/data/assets/${encodeURIComponent(fileID)}`, options);
 }
 
 export async function confirmUpload(fileId: string, options?: ApiSignalOptions) {
