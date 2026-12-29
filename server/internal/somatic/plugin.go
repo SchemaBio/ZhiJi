@@ -220,6 +220,18 @@ func (p *Plugin) RegisterRoutes(_ *gin.Engine, v1 *gin.RouterGroup, deps *octapp
 	{
 		pipelines.GET("", tmplHandler.ListPipelines)
 		pipelines.GET("/:id", tmplHandler.GetPipeline)
+		if !deps.Config.IsSaaS() {
+			pipelines.POST("", tmplHandler.SavePreset)
+			pipelines.PUT("/:id", tmplHandler.SavePreset)
+			pipelines.DELETE("/:id", tmplHandler.DeletePreset)
+			v1.GET("/cnv-baselines", authMW, tmplHandler.ListBaselines)
+			lists := v1.Group("/gene-lists", authMW)
+			lists.GET("", tmplHandler.ListGeneLists)
+			lists.GET("/:id", tmplHandler.GetGeneList)
+			lists.POST("", tmplHandler.SaveGeneList)
+			lists.PUT("/:id", tmplHandler.SaveGeneList)
+			lists.DELETE("/:id", tmplHandler.DeleteGeneList)
+		}
 	}
 
 	// Projects

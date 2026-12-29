@@ -23,6 +23,9 @@
     "download": "下載"
   },
   "oncologyWorkflow": {
+    "bedHint": "請選擇符合樣本捕獲區域的 {p0} BED 檔案。僅顯示已通過驗證的檔案。",
+    "bedError": "無法載入 BED 檔案，請重新整理再試。",
+    "unknownGenome": "無法確認參考基因組，請檢查流程設定。",
     "paired": "配對樣本分析",
     "single": "單樣本分析",
     "vcf": "VCF 註釋流程",
@@ -934,6 +937,9 @@
     "historyIsReadOnlyOpenTheSourcecd2f54": "歷史頁僅供查看，關注與判讀修改請進入來源工作臺。"
   },
   "pipeline": {
+    "resourceDetails": "資源說明",
+    "missingResources": "資源缺失",
+    "localBaselineInfo": "顯示參考目錄中的 CNVkit 基線和目標區域 BED 檔案。此處僅檢查檔案是否可讀，未啟用基線校正。",
     "files621862": "個檔案",
     "select9dd365": "選擇{p0}",
     "selected7142ae": "已選擇 {p0} {p1} · {p2}",

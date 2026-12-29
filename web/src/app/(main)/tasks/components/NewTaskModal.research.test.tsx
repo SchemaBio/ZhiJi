@@ -3,6 +3,23 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NewTaskModal } from './NewTaskModal';
 import { getRuntimeBackendFlavor } from '@/lib/runtime-config';
+import { pipelinesApi } from '@/lib/task-resources';
+import { listDataAssets, type DataAsset } from '@/lib/data-assets';
+import { tasksApi } from '@/lib/tasks';
+
+vi.mock('@/lib/data-assets', () => ({ listDataAssets: vi.fn() }));
+vi.mock('@schema/ui-kit', async importOriginal => ({
+  ...await importOriginal<typeof import('@schema/ui-kit')>(),
+  Select: ({ options, value, onChange, placeholder, disabled }: {
+    options: { value: string; label: string }[]; value: string; onChange: (value: string) => void;
+    placeholder: string; disabled: boolean;
+  }) => (
+    <select value={value} aria-label={placeholder} disabled={disabled} onChange={event => onChange(event.target.value)}>
+      <option value="">{placeholder}</option>
+      {options.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+    </select>
+  ),
+}));
 
 vi.mock('@/lib/runtime-config', () => ({ getRuntimeBackendFlavor: vi.fn(() => 'cuttlefish') }));
 vi.mock('@/lib/task-resources', async importOriginal => ({...await importOriginal<typeof import('@/lib/task-resources')>(),
@@ -19,8 +36,57 @@ vi.mock('@/lib/billing', () => ({
 vi.mock('@/lib/tasks', () => ({ tasksApi: { estimate: vi.fn(async () => ({ estimated_minutes: 60 })) } }));
 
 beforeEach(() => {
+  vi.clearAllMocks();
   vi.mocked(getRuntimeBackendFlavor).mockReturnValue('cuttlefish');
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+});
+
+const bed: DataAsset = {
+  id: 'target', file_name: 'target.bed', read_type: 'bed', reference_genome: 'GRCh37',
+  status: 'completed', validation_status: 'valid', source: 'upload', provider: 'local',
+  created_at: '', updated_at: '', file_size: 128,
+};
+
+it('requires a matching validated BED for local tumor estimation and submission', async () => {
+  vi.mocked(getRuntimeBackendFlavor).mockReturnValue('octopus');
+  vi.mocked(pipelinesApi.list).mockResolvedValueOnce([
+    { id: 'preset', name: 'Panel', version: 'v1', template: 'tumor_single', referenceGenome: 'hg19' },
+  ]);
+  const page = { total: 3, page_size: 2, total_pages: 2 };
+  vi.mocked(listDataAssets)
+    .mockResolvedValueOnce({ ...page, page: 1, items: [
+      { ...bed, id: 'other', file_name: 'other.bed', reference_genome: 'GRCh38' },
+      { ...bed, id: 'unchecked', file_name: 'unchecked.bed', validation_status: 'pending' },
+    ] })
+    .mockResolvedValueOnce({ ...page, page: 2, items: [bed] });
+  const submit = vi.fn();
+  render(<NewTaskModal isOpen onClose={vi.fn()} onSubmit={submit} />);
+  fireEvent.click(await screen.findByText('research-001', { exact: false }));
+  const create = screen.getByRole('button', { name: '创建任务' });
+  const picker = await screen.findByRole('combobox', { name: '选择 BED 文件' });
+  expect(create).toBeDisabled();
+  expect(tasksApi.estimate).not.toHaveBeenCalled();
+  expect(listDataAssets).toHaveBeenLastCalledWith('', expect.objectContaining({
+    readType: 'bed', referenceGenome: 'GRCh37', status: 'completed', page: 2,
+  }));
+  expect(screen.getByRole('option', { name: 'target.bed' })).toHaveValue('target');
+  expect(screen.queryByRole('option', { name: /other.bed|unchecked.bed/ })).toBeNull();
+  fireEvent.change(picker, { target: { value: 'target' } });
+  await waitFor(() => expect(tasksApi.estimate).toHaveBeenCalledWith(expect.objectContaining({ bed_asset_id: 'target' })));
+  fireEvent.click(create);
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ bed_asset_id: 'target' })));
+});
+
+it('guides paired users to upload a matching BED when no files are available', async () => {
+  vi.mocked(getRuntimeBackendFlavor).mockReturnValue('octopus');
+  vi.mocked(pipelinesApi.list).mockResolvedValueOnce([
+    { id: 'paired', name: 'Pair', version: 'v1', baseType: 'tumor_paired', referenceGenome: 'hg38' },
+  ]);
+  vi.mocked(listDataAssets).mockResolvedValueOnce({ page: 1, page_size: 100, total: 0, total_pages: 0, items: [] });
+  render(<NewTaskModal isOpen onClose={vi.fn()} onSubmit={vi.fn()} />);
+  expect(await screen.findByRole('link', { name: /上传.*BED/ })).toHaveAttribute('href', '/pipeline/bed');
+  expect(await screen.findByText('暂无 GRCh38 BED 文件')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '创建任务' })).toBeDisabled();
 });
 afterEach(() => vi.unstubAllGlobals());
 

@@ -249,6 +249,7 @@ export default function AnalysisPage() {
         remark: data.remark,
         template: data.template,
         inputs: data.inputs,
+        ...(data.bed_asset_id ? { bed_asset_id: data.bed_asset_id } : {}),
  vcf_asset_id: data.vcf_asset_id, vcf_sample_name: data.vcf_sample_name,
       });
       refetch(); // Refresh data after creating

@@ -80,6 +80,8 @@ func (Sample) TableName() string { return "samples" }
 func SomaticModels() []interface{} {
 	return []interface{}{
 		&Sample{},
+		&GeneList{},
+		&PipelinePreset{},
 		&ResultDataset{},
 		&ResultArtifact{},
 		&ResultRowAdjustment{},

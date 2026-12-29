@@ -23,6 +23,9 @@
     "download": "Download"
   },
   "oncologyWorkflow": {
+    "bedHint": "Select the {p0} BED file that matches the sample’s capture regions. Only validated files are shown.",
+    "bedError": "Could not load BED files. Refresh to retry.",
+    "unknownGenome": "The reference genome is unknown. Check the pipeline settings.",
     "paired": "Paired-sample analysis",
     "single": "Single-sample analysis",
     "vcf": "VCF annotation",
@@ -934,6 +937,9 @@
     "historyIsReadOnlyOpenTheSourcecd2f54": "History is read-only. Open the source workspace to change focus selections or interpretations."
   },
   "pipeline": {
+    "resourceDetails": "Resource details",
+    "missingResources": "Missing files",
+    "localBaselineInfo": "CNVkit references and target BED files from the reference directory. Only file readability is checked. Calibration is unavailable.",
     "files621862": " files",
     "select9dd365": "Select {p0}",
     "selected7142ae": "Selected {p0} {p1} · {p2}",

@@ -19,6 +19,10 @@ import * as React from 'react';
 import { AppModal, ConfirmDialog, EmptyState, ModalSectionHeading } from '@/components/shared';
 import { createGeneList, publishGeneList, deleteGeneList, listGeneLists, updateGeneList, type GeneList } from '@/lib/gene-lists';
 
+function parseGenes(text: string) {
+  return [...new Set(text.toUpperCase().split(/[\s,，;；]+/).filter(Boolean))];
+}
+
 // 删除确认弹窗
 function DeleteConfirmModal({
   isOpen,
@@ -81,7 +85,7 @@ function GeneListModal({
   };
 
   const handleSubmit = async () => {
-    if (!formData.name || !formData.genes || submitting) return;
+    if (!formData.name.trim() || !geneCount || submitting) return;
     setSubmitting(true);
     setSubmitError('');
     try {
@@ -101,9 +105,7 @@ function GeneListModal({
     onClose();
   };
 
-  const geneCount = formData.genes
-    ? formData.genes.split(/[\n,\s]+/).filter((g) => g.trim()).length
-    : 0;
+  const geneCount = React.useMemo(() => parseGenes(formData.genes).length, [formData.genes]);
 
   return (
     <AppModal
@@ -117,7 +119,7 @@ function GeneListModal({
           <Button loading={submitting} action="save"
             variant="primary"
             onClick={handleSubmit}
-            disabled={!formData.name || !formData.genes || submitting}
+            disabled={!formData.name.trim() || !geneCount || submitting}
 
           >
             {submitting ? (mode === 'add' ? t("pipeline.addingfd2f5a") : t("admin.savingd70d42")) : (mode === 'add' ? t("pipeline.add94191c") : t("data.savefadf24"))}
@@ -180,6 +182,7 @@ function GeneListModal({
 }
 
 function GeneListPageContent() {
+  const { currentOrg } = useAuth();
   const t = useText();
  const [page,setPage]=React.useState(1);
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -244,8 +247,8 @@ function GeneListPageContent() {
   };
 
   const handleSubmit = async (data: { name: string; disease: string; description: string; genes: string }) => {
-    const genes = data.genes.split(/[\n,\s]+/).filter((g) => g.trim().toUpperCase());
-
+    const genes = parseGenes(data.genes);
+    setError(null);
     try {
       if (modalMode === 'add') {
         const newList = await createGeneList({
@@ -254,6 +257,7 @@ function GeneListPageContent() {
           description: data.description,
           genes,
         });
+        setPage(1); setSearchQuery('');
         setGeneLists((prev) => [newList, ...prev]);
       } else if (editingList) {
         const updated = await updateGeneList(editingList.id, {
@@ -270,7 +274,6 @@ function GeneListPageContent() {
     } catch (err) {
       console.error('保存基因列表失败', err);
       const message = err instanceof Error ? errorText(err, t) : t("pipeline.unableToSaveGeneListRetryLaterfc4859");
-      setError(message);
       throw new Error(message);
     }
   };
@@ -279,13 +282,13 @@ function GeneListPageContent() {
     if (!deleteTarget) return;
     try {
       await deleteGeneList(deleteTarget.id);
+      if (filteredLists.length === (page - 1) * 20 + 1 && page > 1) setPage(page - 1);
       setGeneLists((prev) => prev.filter((l) => l.id !== deleteTarget.id));
       setDeleteTarget(null);
       setError(null);
     } catch (err) {
       console.error('Failed to delete gene list', err);
       const message = err instanceof Error ? errorText(err, t) : t("interface.failedToDeleteGeneListc06131");
-      setError(message);
       throw new Error(message);
     }
   };
@@ -365,7 +368,7 @@ function GeneListPageContent() {
                     {t("pipeline.updated943f4e")}{Number.isNaN(Date.parse(list.updatedAt)) ? list.updatedAt : new Date(list.updatedAt).toLocaleString(t.locale, {hour12:false})}
                   </div>
                   <div className="col-start-2 row-start-1 flex shrink-0 items-center gap-1 md:col-start-3" onClick={(e) => e.stopPropagation()}>
-                    {list.scope==='personal'&&list.canMaintain&&<Button permission="gene_lists.manage" size="small" variant="secondary" onClick={async()=>{try{await publishGeneList(list);await refreshGeneLists();}catch(e){setError(e instanceof Error ? errorText(e, t):t("pipeline.sharingFailed3a7680"))}}}>{t("pipeline.shareWithCurrentOrganizationa13f3c")}</Button>}
+                    {currentOrg?.id && list.scope==='personal'&&list.canMaintain&&<Button permission="gene_lists.manage" size="small" variant="secondary" onClick={async()=>{try{await publishGeneList(list);await refreshGeneLists();}catch(e){setError(e instanceof Error ? errorText(e, t):t("pipeline.sharingFailed3a7680"))}}}>{t("pipeline.shareWithCurrentOrganizationa13f3c")}</Button>}
                     <HoverHint content={t("admin.edita7f814")}><ActionButton size="small" iconOnly action="edit" variant="ghost"
                       className="p-1.5 rounded hover:bg-canvas-subtle text-fg-muted hover:text-accent-fg transition-colors"
 

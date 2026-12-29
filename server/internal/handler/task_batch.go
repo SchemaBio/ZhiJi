@@ -10,7 +10,6 @@ import (
 
 	"github.com/SchemaBio/Octopus/pkg/coremodel"
 	"github.com/SchemaBio/Octopus/pkg/response"
-	"github.com/SchemaBio/ZhiJi/server/internal/workflow"
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
@@ -24,6 +23,7 @@ type taskRow struct {
 	Sample   string `json:"sample_identifier"`
 	Normal   string `json:"normal_sample_identifier,omitempty"`
 	Pipeline string `json:"pipeline_id"`
+	Version  string `json:"pipeline_version,omitempty"`
 	Remark   string `json:"remark"`
 	VCF      string `json:"vcf_asset_id,omitempty"`
 	VCFName  string `json:"vcf_sample_name,omitempty"`
@@ -36,7 +36,6 @@ type taskPreview struct {
 	SampleID     string               `json:"sample_id,omitempty"`
 	InternalID   string               `json:"sample_internal_id,omitempty"`
 	PipelineName string               `json:"pipeline_name,omitempty"`
-	Version      string               `json:"pipeline_version,omitempty"`
 	Template     string               `json:"template,omitempty"`
 	Status       coremodel.TaskStatus `json:"status,omitempty"`
 	Minutes      int                  `json:"estimated_minutes"`
@@ -113,7 +112,7 @@ func readTaskRows(r io.Reader) ([]taskRow, error) {
 }
 
 func (row taskRow) request() createTaskRequest {
-	return createTaskRequest{SampleID: row.Sample, NormalSampleID: row.Normal, PipelineID: row.Pipeline, Remark: row.Remark, VCFAssetID: row.VCF, VCFSampleName: row.VCFName, BedAssetID: row.BED}
+	return createTaskRequest{SampleID: row.Sample, NormalSampleID: row.Normal, PipelineID: row.Pipeline, PipelineVersion: row.Version, Remark: row.Remark, VCFAssetID: row.VCF, VCFSampleName: row.VCFName, BedAssetID: row.BED}
 }
 
 func (h *TaskHandler) checkBatch(c *gin.Context, db *gorm.DB, rows []taskRow) ([]taskPreview, int, int) {
@@ -127,9 +126,9 @@ func (h *TaskHandler) checkBatch(c *gin.Context, db *gorm.DB, rows []taskRow) ([
 		} else if task, _, err := h.prepareTask(c, db, row.request()); err != nil {
 			p.Errors = append(p.Errors, submissionMessage(err))
 		} else {
-			entry, _ := workflow.Lookup(task.Pipeline)
+			p.Pipeline, p.PipelineName = taskPipelineDisplay(task)
 			p.SampleID, p.InternalID = task.SampleID, task.InternalID
-			p.Pipeline, p.PipelineName, p.Template, p.Version = entry.ID, entry.Name, task.Template, task.PipelineVersion
+			p.Template, p.Version = task.Template, task.PipelineVersion
 			p.Minutes, p.Status, p.Valid = task.EstimatedMinutes, task.Status, true
 			valid++
 			total += p.Minutes

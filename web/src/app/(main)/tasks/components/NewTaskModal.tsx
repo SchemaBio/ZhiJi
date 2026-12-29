@@ -16,7 +16,7 @@ import { ActionButton as Button } from '@/components/shared/ActionButton';
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Input, Select } from '@schema/ui-kit';
+import { FormItem, Input, Select } from '@schema/ui-kit';
 import { Coins, Loader2, SlidersHorizontal, Database, FileText } from 'lucide-react';
 import { AppModal, ModalSectionHeading } from '@/components/shared';
 import {
@@ -32,9 +32,11 @@ import { TaskBillingNotice } from './TaskBillingNotice';
 import { calculateEstimatedCredits, getBillingBalance, getBillingConfig, type BillingBalance, type BillingConfig } from '@/lib/billing';
 import { getRuntimeBackendFlavor } from '@/lib/runtime-config';
 import { tasksApi } from '@/lib/tasks';
+import { listDataAssets, type DataAsset } from '@/lib/data-assets';
 import {TrioSummary,useTrioContext} from '@/components/shared/TrioSummary';
 
 export interface NewTaskFormData {
+  bed_asset_id?: string;
  vcf_asset_id?: string; vcf_sample_name?: string;
   sampleId: string;
   internalId: string;
@@ -59,6 +61,10 @@ export function NewTaskModal({ isOpen, onClose, onSubmit }: NewTaskModalProps) {
   const [templates, setTemplates] = React.useState<TaskTemplateOption[]>([]);
   const [selectedSample, setSelectedSample] = React.useState<TaskSampleListItem | null>(null);
   const [normalSample, setNormalSample] = React.useState<TaskSampleListItem | null>(null);
+  const [bedAssetId, setBedAssetId] = React.useState('');
+  const [bedFiles, setBedFiles] = React.useState<DataAsset[]>([]);
+  const [bedStatus, setBedStatus] = React.useState<'loading' | 'ready' | 'error'>('loading');
+  const [bedRefresh, refreshBeds] = React.useReducer(n => n + 1, 0);
   const [vcfAssetId,setVcfAssetId]=React.useState('');
  const [vcfSampleName,setVcfSampleName]=React.useState('');
  const [selectedPipeline, setSelectedPipeline] = React.useState<string>('');
@@ -130,10 +136,46 @@ export function NewTaskModal({ isOpen, onClose, onSubmit }: NewTaskModalProps) {
  const trioState=useTrioContext(selectedSample?.id,isTrio);
  const trioCanCreate = trioState.context?.ready || (!isSaaS && trioState.context?.waiting_for_data);
   const isPaired = selectedPipelineInfo?.baseType === 'tumor_paired';
+  const workflow = selectedPipelineInfo?.template || selectedPipelineInfo?.baseType || selectedPipeline;
+  const requiresBed = !isSaaS && (workflow === 'tumor_single' || workflow === 'tumor_paired');
+  const reference = selectedPipelineInfo?.referenceGenome;
+  const genome = reference === 'hg19' || reference === 'GRCh37' ? 'GRCh37'
+    : reference === 'hg38' || reference === 'GRCh38' ? 'GRCh38' : undefined;
+  const bedOptions = bedFiles.filter(file => file.reference_genome === genome)
+    .map(file => ({ value: file.id, label: file.file_name }));
+  const selectedBed = requiresBed && bedStatus === 'ready' && bedOptions.some(file => file.value === bedAssetId)
+    ? bedAssetId : undefined;
+  const missingBed = requiresBed && !selectedBed;
+
+  React.useEffect(() => {
+    setBedAssetId('');
+    setBedFiles([]);
+    setBedStatus('loading');
+    if (!isOpen || !requiresBed || !genome) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function loadBeds() {
+      const files: DataAsset[] = [];
+      for (let page = 1; !signal.aborted; page++) {
+        const result = await listDataAssets('', { readType: 'bed', status: 'completed', referenceGenome: genome, page, signal });
+        files.push(...result.items.filter(file => file.read_type === 'bed' && file.status === 'completed'
+          && file.validation_status === 'valid' && file.provider === 'local'
+          && (!file.expires_at || Date.parse(file.expires_at) > Date.now())));
+        if (!result.items.length || !result.total_pages || page >= result.total_pages) break;
+      }
+      if (!signal.aborted) {
+        setBedFiles(files);
+        setBedStatus('ready');
+      }
+    }
+    void loadBeds().catch(() => { if (!signal.aborted) setBedStatus('error'); });
+    return () => controller.abort();
+  }, [isOpen, requiresBed, genome, bedRefresh]);
   const normalSampleId = isPaired && normalSample?.id !== selectedSample?.id ? normalSample?.id : undefined;
   const missingPair = isPaired && !normalSampleId;
   const pipelineUnavailable = isTaskPipelineUnavailable(selectedPipelineInfo);
   const changePipeline = (value: string | string[]) => {
+    setBedAssetId('');
     setSelectedPipeline(Array.isArray(value) ? value[0] : value);
     setVcfAssetId('');
     setVcfSampleName('');
@@ -161,7 +203,7 @@ export function NewTaskModal({ isOpen, onClose, onSubmit }: NewTaskModalProps) {
 
   React.useEffect(() => {
     const pipeline = pipelines.find(item => item.id === selectedPipeline);
-    if (pipelineUnavailable || missingPair || (isTrio&&!trioCanCreate) || (isVCF && !vcfAssetId) || !selectedSample?.id || !pipeline?.id) {
+    if (pipelineUnavailable || missingPair || missingBed || (isTrio&&!trioCanCreate) || (isVCF && !vcfAssetId) || !selectedSample?.id || !pipeline?.id) {
       setEstimatedMinutes(isVCF ? 25 : 60);
       setEstimateStatus('idle');
       return;
@@ -169,7 +211,12 @@ export function NewTaskModal({ isOpen, onClose, onSubmit }: NewTaskModalProps) {
 
     let cancelled = false;
     setEstimateStatus('loading');
-    tasksApi.estimate({ sampleId: selectedSample.id, pipelineId: pipeline.id, ...(isVCF?{vcf_asset_id:vcfAssetId,vcf_sample_name:vcfSampleName}:{}), ...(normalSampleId ? { normal_sample_id: normalSampleId } : {}) })
+    tasksApi.estimate({
+      sampleId: selectedSample.id, pipelineId: pipeline.id,
+      ...(selectedBed ? { bed_asset_id: selectedBed } : {}),
+      ...(isVCF ? { vcf_asset_id: vcfAssetId, vcf_sample_name: vcfSampleName } : {}),
+      ...(normalSampleId ? { normal_sample_id: normalSampleId } : {}),
+    })
       .then((estimate) => {
         if (cancelled) return;
         const minutes = Math.max(1, Math.ceil(Number(estimate.estimated_minutes)));
@@ -186,7 +233,7 @@ export function NewTaskModal({ isOpen, onClose, onSubmit }: NewTaskModalProps) {
     return () => {
       cancelled = true;
     };
-  }, [pipelines, selectedPipeline, selectedSample?.id, isTrio, trioCanCreate, isVCF, vcfAssetId, vcfSampleName, pipelineUnavailable, missingPair, normalSampleId]);
+  }, [pipelines, selectedPipeline, selectedSample?.id, isTrio, trioCanCreate, isVCF, vcfAssetId, vcfSampleName, pipelineUnavailable, missingPair, normalSampleId, missingBed, selectedBed]);
 
   const estimatedCredits = estimateStatus === 'idle' || estimateStatus === 'loading'
     ? null
@@ -205,7 +252,7 @@ export function NewTaskModal({ isOpen, onClose, onSubmit }: NewTaskModalProps) {
   };
 
   const handleSubmit = async () => {
-	if (pipelineUnavailable || missingPair || isFamilyAnalysisUnavailable({ template: selectedPipeline })) return;
+    if (pipelineUnavailable || missingPair || missingBed || isFamilyAnalysisUnavailable({ template: selectedPipeline })) return;
     if ((isTrio&&!trioCanCreate) || (isVCF && !vcfAssetId) || !selectedSample || !selectedPipeline || submitting || (isSaaS && !retentionAcknowledged)) return;
 
     const pipeline = pipelines.find(p => p.id === selectedPipeline);
@@ -227,6 +274,7 @@ export function NewTaskModal({ isOpen, onClose, onSubmit }: NewTaskModalProps) {
         pipelineVersion: pipeline?.version || '',
         remark,
         template,
+        ...(selectedBed ? { bed_asset_id: selectedBed } : {}),
         inputs: isVCF ? {} : { ...buildInputs(selectedSample), ...(normalSampleId ? { normal_sample_id: normalSampleId } : {}) },
  ...(isVCF?{vcf_asset_id:vcfAssetId,vcf_sample_name:vcfSampleName}:{}),
       });
@@ -265,7 +313,7 @@ export function NewTaskModal({ isOpen, onClose, onSubmit }: NewTaskModalProps) {
           <Button action="add" loading={submitting} loadingLabel={t("pipeline.creating8c6348")}
             variant="primary"
             onClick={handleSubmit}
-            disabled={(isTrio&&!trioCanCreate) || pipelineUnavailable || missingPair || isFamilyAnalysisUnavailable({ template: selectedPipeline }) || (isVCF && !vcfAssetId) || loadingResources || submitting || !selectedSample || !selectedPipeline || (isSaaS && !retentionAcknowledged)}
+            disabled={(isTrio&&!trioCanCreate) || pipelineUnavailable || missingPair || missingBed || isFamilyAnalysisUnavailable({ template: selectedPipeline }) || (isVCF && !vcfAssetId) || loadingResources || submitting || !selectedSample || !selectedPipeline || (isSaaS && !retentionAcknowledged)}
 
           >
             {t("tasks.createTaskcf42fd")}</Button>
@@ -304,6 +352,25 @@ export function NewTaskModal({ isOpen, onClose, onSubmit }: NewTaskModalProps) {
           {isVCF && <VCFTaskFields assetId={vcfAssetId} sampleName={vcfSampleName} onAssetChange={setVcfAssetId} onSampleChange={setVcfSampleName} disabled={submitting}/>}
         </div>
 
+        {requiresBed && (
+          <FormItem label={t('pipeline.bedFiles8ee058')} required>
+            {genome ? <>
+              <Select searchable value={selectedBed ?? ''} options={bedOptions}
+                onChange={value => setBedAssetId(Array.isArray(value) ? value[0] : value)}
+                placeholder={bedStatus === 'loading' ? t('samples.loadingDataCenterFilesfdd84b')
+                  : bedStatus === 'ready' && !bedOptions.length ? t('pipeline.noBedFilesFor88b79e', { p0: genome })
+                  : t('pipeline.selectBedFile4585dc')}
+                disabled={submitting || !bedOptions.length} />
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
+                {bedStatus === 'error'
+                  ? <span role="alert" className="text-danger-fg">{t('oncologyWorkflow.bedError')}</span>
+                  : <span>{t('oncologyWorkflow.bedHint', { p0: genome })}</span>}
+                <Link href="/pipeline/bed" target="_blank" rel="noopener noreferrer" className="text-accent-fg hover:underline">{t('pipeline.uploadBedFilec83510')}</Link>
+                <button type="button" className="text-accent-fg hover:underline" disabled={submitting || bedStatus === 'loading'} onClick={refreshBeds}>{t('admin.refresh38108e')}</button>
+              </div>
+            </> : <p role="alert" className="text-sm text-danger-fg">{t('oncologyWorkflow.unknownGenome')}</p>}
+          </FormItem>
+        )}
         {isPaired && normalSample && normalSample.id === selectedSample?.id &&
           <p role="alert" className="text-sm text-danger-fg">{t("oncologyWorkflow.distinctSamples")}</p>}
         {isTrio&&<TrioSummary state={trioState}/>}

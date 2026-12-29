@@ -110,8 +110,11 @@ func taskMinutes(template string, assets map[string]coremodel.DataAsset) int {
 }
 
 func (h *TaskHandler) prepareTask(c *gin.Context, db *gorm.DB, req createTaskRequest) (*coremodel.Task, map[string]coremodel.DataAsset, error) {
-	entry, ok := workflow.Lookup(firstNonEmpty(req.PipelineID, req.PipelineIDSnake, req.Template))
-	if !ok || entry.Planned || req.Template != "" && req.Template != entry.Template && req.Template != entry.ID {
+	entry, preset, err := resolveSubmissionPipeline(db, firstNonEmpty(req.PipelineID, req.PipelineIDSnake, req.Template))
+	if err != nil {
+		return nil, nil, err
+	}
+	if entry.Planned || req.Template != "" && req.Template != entry.Template && req.Template != entry.ID {
 		return nil, nil, invalidTask("unsupported or mismatched somatic workflow")
 	}
 	executor := taskExecutor(h.deps)
@@ -154,6 +157,19 @@ func (h *TaskHandler) prepareTask(c *gin.Context, db *gorm.DB, req createTaskReq
 		Pipeline: entry.ID, PipelineVersion: "v1", Template: entry.Template, Executor: executor,
 		Status: coremodel.TaskStatusQueued, ExecutionPhase: "idle", ExecutionAttemptID: uuid.NewString(),
 		ResultImportStatus: coremodel.ResultImportStatusPending, InputJSON: string(raw), Remark: strings.TrimSpace(req.Remark),
+	}
+	if preset != nil {
+		version := fmt.Sprintf("v%d", preset.Revision)
+		if req.PipelineVersion != "" && req.PipelineVersion != version {
+			return nil, nil, invalidTask("pipeline changed, reload and try again")
+		}
+		snapshot, err := json.Marshal(preset)
+		if err != nil {
+			return nil, nil, err
+		}
+		task.PipelineSnapshotJSON = string(snapshot)
+		task.PipelineVersion = version
+		task.Name = firstNonEmpty(req.Name, preset.Name)
 	}
 	deps := *h.deps
 	deps.DB = db

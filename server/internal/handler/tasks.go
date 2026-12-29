@@ -58,12 +58,9 @@ func taskDTO(t *coremodel.Task) gin.H {
 		NormalInternalID string `json:"normal_sample_internal_id"`
 	}
 	_ = json.Unmarshal([]byte(t.InputJSON), &options)
-	display := t.Pipeline
-	if entry, ok := workflow.Lookup(t.Pipeline); ok && entry.ID == t.Pipeline {
-		display = entry.Name
-	}
+	pipelineID, display := taskPipelineDisplay(t)
 	return gin.H{
-		"pipeline_id":               t.Pipeline,
+		"pipeline_id":               pipelineID,
 		"origin":                    t.Origin,
 		"phase_updated_at":          t.PhaseUpdatedAt,
 		"execution_reason_code":     t.ExecutionReasonCode,

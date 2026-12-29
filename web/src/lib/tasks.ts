@@ -241,6 +241,7 @@ export function normalizeTaskProgress(rawValue: unknown): TaskProgressResponse {
 }
 
 export interface TaskEstimateInput {
+  bed_asset_id?: string;
  vcf_asset_id?: string; vcf_sample_name?: string;
   normal_sample_id?: string;
   sampleId?: string;

@@ -108,6 +108,8 @@ func TestRouterEndpointsAndAuthGuards(t *testing.T) {
 		"/api/v1/users",
 		"/api/v1/templates",
 		"/api/v1/pipelines",
+		"/api/v1/gene-lists",
+		"/api/v1/cnv-baselines",
 		"/api/v1/projects",
 		"/api/v1/samples",
 		"/api/v1/tasks",

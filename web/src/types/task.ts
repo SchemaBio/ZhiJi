@@ -90,6 +90,7 @@ export interface TaskListResponse {
 }
 
 export interface TaskCreateRequest {
+  bed_asset_id?: string;
  vcf_asset_id?: string; vcf_sample_name?: string;
   sampleId: string;
   pedigreeId?: string;

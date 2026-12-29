@@ -58,6 +58,12 @@ pnpm dev                    # 默认监听 :3002
 - `preview` 只监听本机，默认允许前端来源 `http://localhost:3002`。可用 `--cors-origin` 指定其他开发地址。预览的关注记录、锁定和筛选预设随进程结束清空，截图与 ZIP 保留在 `--data-dir` 下。
 - 任务页面支持读取数据库状态、Sepiida 运行信息和日志。自部署服务可在测序文件到齐后自动执行任务并导入结果。已完成流程的结果可用 `zhiji-server import-somatic` 导入。
 
+## 自部署流程中心
+
+- **流程列表**（`/pipeline`）显示内置流程的 WDL 和资源检查结果。有流程管理权限的用户可基于可用流程建立实例内共享的命名预设，或编辑、停用和删除预设。预设沿用基础流程的执行配置。单个和批量任务均可使用预设 ID，提交时保存预设快照，重试时仍使用原基础流程。
+- **基因列表**（`/pipeline/gene-list`）按登录账号隔离，保存到 PostgreSQL。输入支持换行、空格、中英文逗号和分号，保存时统一转为大写并去重。编辑遇到版本冲突时，重新加载列表后再修改。
+- **基线管理**（`/pipeline/baseline`）只读检查参考目录中的 CNVkit 文件。分目录部署时，hg19 检查 `hg19/schema_bundle/hg19_reference.cnvkit.cnn` 和同目录下的 `Gencode.GRCh37.cnvkit.target.bed`，hg38 对应 `hg38` 和 `GRCh38`。平铺部署时检查参考目录下的 `schema_bundle/`。悬停在“资源缺失”上可查看文件名。文件可读不代表已校正或被任务使用，自部署版暂不提供基线校正任务。
+
 ## 自部署任务与数据
 
 1. 在 `deploy/.env` 设置 `WORKFLOW_HOST_DIR` 和 `WORKFLOW_REFERENCE_DIR`。单样本流程使用 `main_tumor_only.wdl`，配对流程使用 `main_pair.wdl`。服务会检查执行器配置、运行参数、FASTA 和索引、`vep/` 与 `schema_bundle/`。资源不全的流程无法提交。RNA 融合仍在规划中，VCF 注释需要对应的 WDL。

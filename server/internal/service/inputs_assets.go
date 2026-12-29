@@ -51,9 +51,7 @@ func (m taskMatches) slots() []inputSlot {
 		if m.entry.Template == "tumor_paired" {
 			result = append(result, inputSlot{"normal_1", coremodel.ReadTypeRead1, m.normal.InternalID}, inputSlot{"normal_2", coremodel.ReadTypeRead2, m.normal.InternalID})
 		}
-		if _, ok := m.options["bed_asset_id"]; ok {
-			result = append(result, inputSlot{"bed", coremodel.ReadTypeBed, ""})
-		}
+		result = append(result, inputSlot{"bed", coremodel.ReadTypeBed, ""})
 	}
 	return result
 }
@@ -181,8 +179,10 @@ func resolveTaskMatches(ctx context.Context, deps *octapp.CoreDeps, task *coremo
 				explicit = sample.Read2AssetID
 			}
 		}
-		if slot.role == "bed" && explicit == "" {
-			continue
+		// These local FASTQ workflows always run CNV. Neither the paired
+		// workflow nor the single-sample launcher supplies precomputed bins.
+		if slot.role == "bed" && explicit == "" && bound[slot.role] == 0 {
+			return m, errors.New("select a matching target BED (bed_asset_id) for CNV analysis")
 		}
 		if slot.role == "vcf" && explicit == "" && bound[slot.role] == 0 {
 			return m, errors.New("vcf_asset_id is required")

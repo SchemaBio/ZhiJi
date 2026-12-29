@@ -6,6 +6,7 @@ export type PipelineStatus = 'active' | 'inactive';
 
 export interface Pipeline {
   planned?: boolean;
+  wdl?: string;
  resourceAvailable:boolean;resourceError:string;
   id: string;
   name: string;
@@ -59,6 +60,7 @@ export function normalizePipeline(value: unknown): Pipeline {
   return {
     id: String(raw.id ?? ''),resourceAvailable:(raw.resourceAvailable ?? raw.resource_available)!==false,resourceError:String(raw.resource_error??''),
     planned: raw.planned === true,
+    wdl: rawString(raw, 'wdlFile', 'wdl_file'),
     name: rawString(raw, 'name', 'name'),
     basePipelineId: rawString(raw, 'basePipelineId', 'base_pipeline_id'),
     baseType: oncologyPipelines.find(item => item.id === raw.id)?.kind ?? normalizeBaseType(rawString(raw, 'baseType', 'base_type', 'wes_single')),

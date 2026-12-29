@@ -34,6 +34,7 @@ export interface TaskPipelineOption {
   id: string;
   name: string;
   version: string;
+  referenceGenome?: string;
   baseType?: string;
   template?: string;
   status?: string;
@@ -120,6 +121,7 @@ function normalizePipeline(rawValue: unknown): TaskPipelineOption {
     id: canonicalPipelineId(String(raw.id ?? '')),
     name: String(raw.name ?? ''),
     version: String(raw.version ?? ''),
+    referenceGenome: valueOf<string | undefined>(raw, 'referenceGenome', 'reference_genome', builtin?.genome),
     baseType: builtin?.kind ?? valueOf<string | undefined>(raw, 'baseType', 'base_type', undefined),
     template: valueOf<string | undefined>(raw, 'template', 'template', builtin?.template),
     status: String(raw.status ?? ''),

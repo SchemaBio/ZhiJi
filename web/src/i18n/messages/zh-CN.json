@@ -23,6 +23,9 @@
     "download": "下载"
   },
   "oncologyWorkflow": {
+    "bedHint": "请选择与样本捕获区域匹配的 {p0} BED 文件。仅显示已通过验证的文件。",
+    "bedError": "BED 文件加载失败，请刷新重试。",
+    "unknownGenome": "无法确定参考基因组，请检查流水线配置。",
     "paired": "配对样本分析",
     "single": "单样本分析",
     "vcf": "VCF 注释流程",
@@ -934,6 +937,9 @@
     "historyIsReadOnlyOpenTheSourcecd2f54": "历史页仅供查看，关注与判读修改请进入来源工作台。"
   },
   "pipeline": {
+    "resourceDetails": "资源说明",
+    "missingResources": "资源缺失",
+    "localBaselineInfo": "显示参考目录中的 CNVkit 基线和目标区域 BED 文件。此处仅检查文件是否可读，未启用基线校正。",
     "files621862": "个文件",
     "select9dd365": "选择{p0}",
     "selected7142ae": "已选择 {p0} {p1} · {p2}",

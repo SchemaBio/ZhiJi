@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { BUILTIN_CNV_BASELINES } from '@/lib/builtin-resources';
 import BaselinePage from './page';
 import { createCNVBaseline, deleteCNVBaseline, listCNVBaselines } from '@/lib/cnv-baselines';
 import { listDataAssets, type DataAsset } from '@/lib/data-assets';
@@ -85,13 +86,19 @@ it('selects whole samples and submits both reads in the same selection order', a
 it.each(['octopus', 'cuttlefish'])('shows searchable, copyable built-in and custom baseline IDs in %s', async backend => {
  mode.backend = backend;
  const id = 'b71a0364-5922-40f8-ac96-18be0b99312b';
- vi.mocked(listCNVBaselines).mockResolvedValue([{id, task_id: 'calibration-task', name: 'Custom baseline', reference_genome: 'GRCh38', status: 'completed', progress: 100, read_pairs: [], bed: {id: 'bed', file_name: 'test.bed'}, input_bytes: 0, credit_cost: 0, credits_charged: 0, created_at: '', updated_at: ''}]);
+ const inventory = { ...BUILTIN_CNV_BASELINES[1], name: 'hg38_reference.cnvkit.cnn', missing_files: ['hg38_reference.cnvkit.cnn'], status: 'failed' as const };
+ vi.mocked(listCNVBaselines).mockResolvedValue([...(backend === 'octopus' ? [inventory] : []), {id, task_id: 'calibration-task', name: 'Custom baseline', reference_genome: 'GRCh38', status: 'completed', progress: 100, read_pairs: [], bed: {id: 'bed', file_name: 'test.bed'}, input_bytes: 0, credit_cost: 0, credits_charged: 0, created_at: '', updated_at: ''}]);
  const writeText = vi.fn().mockResolvedValue(undefined);
  Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText}});
  render(<BaselinePage />);
  const cell = await screen.findByText(id);
  expect(screen.getByRole('columnheader', {name: '基线 ID'})).toBeInTheDocument();
  await act(async () => { fireEvent.click(cell); });expect(writeText).toHaveBeenCalledWith(id);
+ if (backend === 'octopus') {
+   expect(screen.getByText('资源缺失')).toBeInTheDocument();
+   expect(screen.queryByText('校正内置 CNV 基线')).not.toBeInTheDocument();
+   expect(screen.queryByText('builtin-cnv-baseline-hg19')).not.toBeInTheDocument();
+ }
  const builtIn = screen.getByText('builtin-cnv-baseline-hg38');
  await act(async () => { fireEvent.click(builtIn); });expect(writeText).toHaveBeenCalledWith('builtin-cnv-baseline-hg38');
  fireEvent.change(screen.getByPlaceholderText('搜索名称、基因组或 BED...'), {target: {value: id}});

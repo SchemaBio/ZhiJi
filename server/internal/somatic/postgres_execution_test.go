@@ -48,7 +48,7 @@ func fixtureRunner() error {
 		return err
 	}
 	workflow := "TumorOnlyCancer."
-	roles := []string{"read_1", "read_2"}
+	roles := []string{"read_1", "read_2", "bed"}
 	if input["PairCancer.normal"] == "N1" {
 		workflow = "PairCancer."
 		roles = append(roles, "normal_1", "normal_2")
@@ -134,8 +134,9 @@ func testLocalExecution(t *testing.T, dsn string) {
 		must(os.WriteFile(filepath.Join(cfg.Task.ReferenceDir, "Homo_sapiens.GRCh38.dna.primary_assembly.fa"+suffix), []byte("fixture"), 0600))
 	}
 	r := gin.New()
+	actor := uint(1)
 	deps := &octapp.CoreDeps{DB: db, Config: cfg, AuthMiddleware: func(c *gin.Context) {
-		c.Set("user_id", uint(1))
+		c.Set("user_id", actor)
 		c.Set("email", "test@example.com")
 		c.Set("role", string(cm.SystemRoleSuperAdmin))
 	}}
@@ -172,7 +173,72 @@ func testLocalExecution(t *testing.T, dsn string) {
 	var sample struct{ ID string }
 	must(json.Unmarshal(call("POST", "/samples", `{"internal_id":"T1"}`, 201), &sample))
 	call("POST", "/samples", `{"internal_id":"N1"}`, 201)
-	input := `{"sampleId":"T1","pipelineId":"builtin-tumor-single-hg38","inputs":{"read_1":"/arbitrary","prefix":"ignored"}}`
+	var list model.GeneList
+	payload := `{"name":"Panel","genes":["a"," A ","b"],"description":"old"}`
+	must(json.Unmarshal(call("POST", "/gene-lists", payload, 201), &list))
+	if list.ID == "" || strings.Join(list.Genes, ",") != "A,B" || list.Revision != 1 {
+		t.Fatalf("gene list %+v", list)
+	}
+	call("POST", "/gene-lists", payload, 409)
+	path := "/gene-lists/" + list.ID
+	actor = 2
+	call("GET", path, "", 404)
+	call("DELETE", path, "", 404)
+	if !bytes.Contains(call("GET", "/gene-lists", "", 200), []byte(`"total":0`)) {
+		t.Fatal("foreign list visible")
+	}
+	actor = 1
+	edit := `{"expected_revision":1,"name":"Edited","genes":["C"]}`
+	must(json.Unmarshal(call("PUT", path, edit, 200), &list))
+	if list.Revision != 2 || list.Description != "" || strings.Join(list.Genes, ",") != "C" {
+		t.Fatalf("edit %+v", list)
+	}
+	call("PUT", path, edit, 409)
+	if !bytes.Contains(call("GET", "/gene-lists?search=edit&page_size=1", "", 200), []byte(`"genes":["C"]`)) {
+		t.Fatal("gene list not saved")
+	}
+	call("DELETE", path, "", 200)
+	call("GET", path, "", 404)
+	for _, file := range []string{"hg38_reference.cnvkit.cnn", "Gencode.GRCh38.cnvkit.target.bed"} {
+		must(os.WriteFile(filepath.Join(cfg.Task.ReferenceDir, "schema_bundle", file), []byte("fixture"), 0600))
+	}
+	var refs []struct {
+		Status  string
+		Missing []string `json:"missing_files"`
+	}
+	must(json.Unmarshal(call("GET", "/cnv-baselines", "", 200), &refs))
+	if len(refs) != 2 || len(refs[0].Missing) != 2 || refs[1].Status != "completed" {
+		t.Fatalf("baseline inventory %+v", refs)
+	}
+	var preset struct{ ID, Version string }
+	base := `"base_pipeline_id":"builtin-tumor-single-hg38","name":"Test preset"`
+	must(json.Unmarshal(call("POST", "/pipelines", "{"+base+"}", 201), &preset))
+	if preset.ID == "" || preset.Version != "v1" || !bytes.Contains(call("GET", "/pipelines", "", 200), []byte(preset.ID)) {
+		t.Fatal("missing preset")
+	}
+	const noBED = `{"sampleId":"T1","pipelineId":"builtin-tumor-single-hg38"}`
+	call("POST", "/tasks/estimate", noBED, 400)
+	call("POST", "/tasks", noBED, 400)
+	call("POST", "/tasks", `{"sampleId":"T1","pipelineId":"builtin-tumor-paired-hg38","normal_sample_id":"N1"}`, 400)
+	var bedJob struct{ Files []struct{ ID string } }
+	must(json.Unmarshal(call("POST", "/upload/jobs", `{"file_type":"bed","reference_genome":"GRCh38","files":[{"file_name":"target.bed","read_type":"bed","file_size":7}]}`, 201), &bedJob))
+	bedID := bedJob.Files[0].ID
+	call("POST", "/upload/files/"+bedID+"/start", "{}", 200)
+	upload("/upload/local/"+bedID, "target.bed", []byte("1\t1\t20\n"))
+	custom := fmt.Sprintf(`{"sampleId":"T1","pipelineId":%q,"template":"tumor_single","bed_asset_id":%q}`, preset.ID, bedID)
+	call("POST", "/tasks/estimate", custom, 200)
+	call("POST", "/tasks/estimate", strings.Replace(custom, "{", `{"pipelineVersion":"v0",`, 1), 400)
+	var saved struct{ ID string }
+	must(json.Unmarshal(call("POST", "/tasks", custom, 201), &saved))
+	call("PUT", "/pipelines/"+preset.ID, "{"+base+`,"status":"inactive","version":"v1"}`, 200)
+	call("POST", "/tasks/estimate", custom, 400)
+	call("DELETE", "/pipelines/"+preset.ID, "", 200)
+	if !bytes.Contains(call("GET", "/tasks/"+saved.ID, "", 200), []byte(preset.ID)) {
+		t.Fatal("pipeline snapshot lost")
+	}
+	call("POST", "/tasks/"+saved.ID+"/stop", "{}", 200)
+	call("DELETE", "/tasks/"+saved.ID, "", 200)
+	input := fmt.Sprintf(`{"sampleId":"T1","pipelineId":"builtin-tumor-single-hg38","inputs":{"read_1":"/arbitrary","prefix":"ignored","bed_asset_id":%q}}`, bedID)
 	call("POST", "/tasks/estimate", input, 200)
 	call("POST", "/tasks", `{"sampleId":"T1","pipelineId":"builtin-tumor-paired-hg38","normal_sample_id":"T1"}`, 400)
 	var task struct {
@@ -198,15 +264,15 @@ func testLocalExecution(t *testing.T, dsn string) {
 
 	book := excelize.NewFile()
 	defer book.Close()
-	must(book.SetSheetRow("Sheet1", "A1", &[]string{"样本ID", "流程ID", "对照样本ID"}))
-	must(book.SetSheetRow("Sheet1", "A2", &[]string{"T1", "builtin-tumor-paired-hg38", "N1"}))
+	must(book.SetSheetRow("Sheet1", "A1", &[]string{"样本ID", "流程ID", "对照样本ID", "BED文件ID"}))
+	must(book.SetSheetRow("Sheet1", "A2", &[]string{"T1", "builtin-tumor-paired-hg38", "N1", bedID}))
 	buf, err := book.WriteToBuffer()
 	must(err)
 	preview := upload("/tasks/batch/preview", "batch.xlsx", buf.Bytes())
 	if !bytes.Contains(preview, []byte(`"valid_rows":1`)) {
 		t.Fatal(string(preview))
 	}
-	invalid := call("POST", "/tasks/batch", `{"rows":[{"row_number":2,"sample_identifier":"T1","pipeline_id":"builtin-tumor-single-hg38"},{"row_number":3,"sample_identifier":"missing","pipeline_id":"builtin-tumor-single-hg38"}]}`, 200)
+	invalid := call("POST", "/tasks/batch", fmt.Sprintf(`{"rows":[{"row_number":2,"sample_identifier":"T1","pipeline_id":"builtin-tumor-single-hg38","bed_asset_id":%q},{"row_number":3,"sample_identifier":"T1","pipeline_id":"builtin-tumor-single-hg38"}]}`, bedID), 200)
 	if !bytes.Contains(invalid, []byte(`"skipped_count":1`)) {
 		t.Fatal(string(invalid))
 	}
@@ -339,8 +405,8 @@ func testLocalExecution(t *testing.T, dsn string) {
 	}
 	var count int64
 	must(db.Model(&cm.TaskDataAsset{}).Where("task_uuid = ?", pairID).Count(&count).Error)
-	if count != 4 {
-		t.Fatalf("paired task bound %d reads", count)
+	if count != 5 {
+		t.Fatalf("paired task bound %d inputs, expected 4 reads and a BED", count)
 	}
 	call("GET", "/tasks/"+pairID+"/results/context", "", 200)
 }

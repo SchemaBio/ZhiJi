@@ -20,6 +20,7 @@ type Entry struct {
 	ReferenceGenome   string   `json:"reference_genome"`
 	IsBuiltin         bool     `json:"is_builtin"`
 	Status            string   `json:"status"`
+	Version           string   `json:"version,omitempty"`
 	ResourceError     string   `json:"resource_error,omitempty"`
 	ResourceAvailable bool     `json:"resource_available"`
 	Planned           bool     `json:"planned"`

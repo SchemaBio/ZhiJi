@@ -84,6 +84,11 @@ export default function BaselinePage() {
     const controller = new AbortController(); assetController.current = controller;
     setLoading(true); setError('');
     try {
+      if (!isSaaS) {
+        const rows = await listCNVBaselines();
+        if (generation === loadGeneration.current && !controller.signal.aborted) setItems(rows);
+        return;
+      }
       const dataPromise = (async () => {
         const all: DataAsset[] = []; let page = 1;
         while (true) {
@@ -100,7 +105,7 @@ export default function BaselinePage() {
     } catch (err) {
       if (generation === loadGeneration.current && !controller.signal.aborted) setError(err instanceof Error ? errorText(err, t) : t("pipeline.unableToLoadCnvBaselines50b9e8"));
     } finally { if (generation === loadGeneration.current) setLoading(false); }
-  }, [scope, t]);
+  }, [isSaaS, scope, t]);
 
   React.useEffect(() => {
     setModalOpen(false); setDeleting(null); setName(''); setBedID(''); setPairIDs([]); setAssets([]); setItems([]); setFormError('');
@@ -115,14 +120,14 @@ export default function BaselinePage() {
     return () => { disposed = true; };
   }, [isSaaS, scope]);
   React.useEffect(() => {
-    if (!items.some(item => !item.is_builtin && ['queued', 'waiting_for_data', 'running'].includes(item.status))) return;
+    if (!isSaaS || !items.some(item => !item.is_builtin && ['queued', 'waiting_for_data', 'running'].includes(item.status))) return;
     let disposed = false;
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       void listCNVBaselines().then(rows => { if (!disposed) setItems([...BUILTIN_CNV_BASELINES, ...rows]); }).catch(() => {});
     }, 15000);
     return () => { disposed = true; window.clearInterval(timer); };
-  }, [items, scope]);
+  }, [items, scope, isSaaS]);
 
   const samplePairs = React.useMemo(() => buildCNVSamplePairs(assets), [assets]);
   const pairOptions = React.useMemo(() => samplePairs.map(pair => ({ value: pair.id, label: pair.label, description: `Read1: ${pair.read1.file_name}\nRead2: ${pair.read2.file_name}` })), [samplePairs]);
@@ -136,7 +141,7 @@ export default function BaselinePage() {
   const filteredItems = React.useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     if (!query) return items;
-    return items.filter((item) => item.id.toLowerCase().includes(query) || item.name.toLowerCase().includes(query) || item.reference_genome.toLowerCase().includes(query) || item.bed.file_name.toLowerCase().includes(query));
+    return items.filter((item) => item.id.toLowerCase().includes(query) || (item.reference_genome === 'GRCh37' ? 'hg19' : 'hg38').includes(query) || item.name.toLowerCase().includes(query) || item.reference_genome.toLowerCase().includes(query) || item.bed.file_name.toLowerCase().includes(query));
   }, [items, searchQuery]);
 
   const closeModal = () => {
@@ -166,31 +171,33 @@ export default function BaselinePage() {
 
   const columns: Column<CNVBaseline>[] = [
     { id: 'id', header: t("pipeline.baselineId"), accessor: (row) => <IdCell id={row.id} full />, width: 310, align: 'left' },
-    { id: 'name', header: t("pipeline.baselineName97a06f"), accessor: (row) => resourceDisplayName(row.id, row.name, t), width: 190, align: 'left' },
+    { id: 'name', header: t("pipeline.baselineName97a06f"), accessor: (row) => isSaaS ? resourceDisplayName(row.id, row.name, t) : row.name, width: 230, align: 'left' },
     { id: 'reference', header: t("pipeline.referenceGenome903ba5"), accessor: (row) => <GenomeTag genome={row.reference_genome}/>, width: 120, align: 'center' },
     { id: 'data', header: t("pipeline.dataGroupse12c50"), accessor: (row) => row.is_builtin ? '-' : t("pipeline.rRPairs41bb65", {p0: String(row.read_pairs.length)}), width: 110, align: 'center' },
     ...(isSaaS ? [{ id: 'credits', header: t("pipeline.creditsb3e265"), accessor: (row: CNVBaseline) => row.is_builtin ? '-' : t("pipeline.credits0193ac", {p0: String(row.credits_charged || row.credit_cost)}), width: 90, align: 'center' as const }] : []),
-    { id: 'bed', header: t("pipeline.bedFiles8ee058"), accessor: (row) => <HoverHint content={resourceDisplayName(row.bed.id, row.bed.file_name, t)}><span className="block truncate" >{resourceDisplayName(row.bed.id, row.bed.file_name, t)}</span></HoverHint>, width: 220, align: 'left' },
-    { id: 'status', header: t("admin.status62e951"), accessor: (row) => row.is_builtin ? <Tag variant="success">{t("pipeline.builtInAvailablece8d4a")}</Tag> : row.start_error ? <Tag variant="danger">{t("pipeline.submissionError00b115")}</Tag> : <Tag variant={statusVariant(row.status)}>{translateUI(statusLabels[row.status], t)}{row.status === 'running' ? ` ${row.progress}%` : ''}</Tag>, width: 130, align: 'center' },
+    { id: 'bed', header: t("pipeline.bedFiles8ee058"), accessor: (row) => <HoverHint content={isSaaS ? resourceDisplayName(row.bed.id, row.bed.file_name, t) : row.bed.file_name}><span className="block truncate" >{isSaaS ? resourceDisplayName(row.bed.id, row.bed.file_name, t) : row.bed.file_name}</span></HoverHint>, width: 290, align: 'left' },
+    { id: 'status', header: t("admin.status62e951"), accessor: (row) => row.missing_files?.length
+      ? <HoverHint content={row.missing_files.join(', ')}><span><Tag variant="warning">{t('pipeline.missingResources')}</Tag></span></HoverHint>
+      : row.is_builtin ? <Tag variant="success">{t("pipeline.builtInAvailablece8d4a")}</Tag> : row.start_error ? <Tag variant="danger">{t("pipeline.submissionError00b115")}</Tag> : <Tag variant={statusVariant(row.status)}>{translateUI(statusLabels[row.status], t)}{row.status === 'running' ? ` ${row.progress}%` : ''}</Tag>, width: 130, align: 'center' },
     { id: 'created', header: t("admin.createdAt84e380"), accessor: (row) => row.is_builtin ? '-' : formatTime(row.created_at, t), width: 170, align: 'center' },
-    { id: 'actions', header: t("admin.actionsf3ea6d"), accessor: (row) => row.is_builtin
+    { id: 'actions', header: t("admin.actionsf3ea6d"), accessor: (row) => row.is_builtin || !isSaaS
       ? <span className="text-xs text-fg-muted">{t("pipeline.readOnlyffc1d0")}</span>
       : <TableActions><TableAction action="delete" label={t("data.delete3755f5")} tone="danger" aria-label={t("pipeline.delete05cefd", {p0: String(row.name)})} disabled={['queued', 'waiting_for_data', 'running'].includes(row.status)} hint={['queued', 'waiting_for_data', 'running'].includes(row.status) ? t("pipeline.canBeDeletedAfterCalibrationFinishes14d5f8") : t("pipeline.deleteCustomBaseline25cb0b")} onClick={() => setDeleting(row)} /></TableActions>, width: 128, minWidth: 128, pinned: 'right', align: 'center' },
   ];
 
   return (
     <PageContent className="yj-page-shell">
-      <div className="yj-page-header"><div><h2 className="yj-page-title">{t("pipeline.cnvBaselinefd84b0")}</h2><p className="yj-page-subtitle">{t("pipeline.calibrateBuiltInCnvBaselinesWithSelectedccc394")}</p></div></div>
-      <div className="mb-2 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+      <div className="yj-page-header"><div><h2 className="yj-page-title">{t("pipeline.cnvBaselinefd84b0")}</h2><p className="yj-page-subtitle">{isSaaS ? t("pipeline.calibrateBuiltInCnvBaselinesWithSelectedccc394") : t("pipeline.localBaselineInfo")}</p></div></div>
+      {isSaaS && <div className="mb-2 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
         <AlertTriangle className="mt-1 h-4 w-4 shrink-0" />
         <span>{t("pipeline.cnvBaselinesAreCalibratedFromBuiltInb4f70e")}</span>
-      </div>
+      </div>}
       <div className="yj-toolbar-panel">
         <div className="w-full sm:w-72"><Input placeholder={t("pipeline.searchNameGenomeOrBed21acca")} value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} leftElement={<Search className="h-4 w-4" />} /></div>
-        <Button action="add" variant="primary" className="shrink-0 whitespace-nowrap"  disabled={loading || !!error} onClick={() => setModalOpen(true)}>{t("pipeline.calibrateBuiltInCnvBaseline652cda")}</Button>
+        {isSaaS && <Button action="add" variant="primary" className="shrink-0 whitespace-nowrap"  disabled={loading || !!error} onClick={() => setModalOpen(true)}>{t("pipeline.calibrateBuiltInCnvBaseline652cda")}</Button>}
       </div>
       {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-danger-muted bg-danger-subtle px-4 py-3 text-sm text-danger-fg"><span className="min-w-0 break-words">{error}</span><ActionButton permission={null} action="retry" variant="ghost" type="button" className="yj-tool-button" disabled={loading} onClick={() => void loadData()}>{t("billing.retryLoading7b4939")}</ActionButton></div>}
-      {loading ? <div className="yj-empty-state"><Loader2 className="h-6 w-6 animate-spin text-accent-fg" /><p className="text-fg-muted">{t("pipeline.loadingCnvBaselinesdeab54")}</p></div> : error && items.length === 0 ? null : filteredItems.length === 0 ? <EmptyState className="yj-panel" icon={<Database />} title={searchQuery.trim() ? t("pipeline.noMatchingCnvBaselines4b0bd0") : t("pipeline.noCnvBaselinesc371fa")} description={searchQuery.trim() ? t("pipeline.adjustYourSearchAndRetryf591c7") : t("pipeline.selectUploadedRRDataAndBed712257")} /> : <DataTable data={filteredItems} columns={localizeDisplay(columns, t)} rowKey="id" density="default" className="yj-data-table right-pinned-actions-table baseline-center-table" />}
+      {loading ? <div className="yj-empty-state"><Loader2 className="h-6 w-6 animate-spin text-accent-fg" /><p className="text-fg-muted">{t("pipeline.loadingCnvBaselinesdeab54")}</p></div> : error && items.length === 0 ? null : filteredItems.length === 0 ? <EmptyState className="yj-panel" icon={<Database />} title={searchQuery.trim() ? t("pipeline.noMatchingCnvBaselines4b0bd0") : t("pipeline.noCnvBaselinesc371fa")} description={searchQuery.trim() ? t("pipeline.adjustYourSearchAndRetryf591c7") : t("pipeline.selectUploadedRRDataAndBed712257")} /> : <DataTable data={filteredItems} columns={localizeDisplay(isSaaS ? columns : columns.filter(col => !["data", "created"].includes(String(col.id))), t)} rowKey="id" density="default" className="yj-data-table right-pinned-actions-table baseline-center-table" />}
 
       <AppModal closeOnEscape={!pairsOpen} open={modalOpen} onOpenChange={(open) => !open && closeModal()} title={t("pipeline.calibrateBuiltInCnvBaseline652cda")} size="large" footer={<><Button variant="secondary" onClick={closeModal} disabled={submitting}>{t("admin.cancel4d0b46")}</Button><Button loading={submitting} loadingLabel={t("pipeline.submittinge2d944")} variant="primary" onClick={handleCreate} disabled={submitting || !name.trim() || !bedID || pairIDs.length === 0 || selectedPairs.length !== pairIDs.length} leftIcon={<Database className="h-4 w-4" />}>{t("pipeline.startCalibrationPipeline285e3b")}</Button></>}>
         <div className="space-y-5">
