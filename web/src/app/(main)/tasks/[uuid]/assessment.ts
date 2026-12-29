@@ -1,3 +1,4 @@
+import { chineseText, type TextTranslator } from '@/i18n/text';
 import { screenSNV } from '@/lib/assessment/snv-screen';
 import type { AutomaticAssessment } from '@/lib/assessment/types';
 import type { OncologyTab } from './oncology-results';
@@ -28,7 +29,7 @@ export const profiles: Record<OncologyTab, Profile> = {
   },
   chemotherapy: {
     fields: 'gene locus genotype drug phenotype sampleSource guideline guidelineVersion evidence depth qc',
-    required: 'gene genotype drug sampleSource guideline', review: '核对基因型到表型的映射及指南版本，不直接推导剂量。',
+    required: 'gene genotype drug sampleSource guideline', review: 'oncologyAssessment.chemoReview',
   },
   biomarkers: {
     fields: 'metric result status interpretation analyzableSites unstableSites method threshold confidence qc',
@@ -40,7 +41,7 @@ export const profiles: Record<OncologyTab, Profile> = {
   },
 };
 
-export function preAssess(tab: OncologyTab, values: Record<string, unknown>) {
+export function preAssess(tab: OncologyTab, values: Record<string, unknown>, t: TextTranslator = chineseText) {
   const profile = profiles[tab];
   const facts: Record<string,string> = {};
   for (const key of profile.fields.split(' ')) {
@@ -53,12 +54,12 @@ export function preAssess(tab: OncologyTab, values: Record<string, unknown>) {
   const notes: string[] = [];
   const {filter, qc, copies, expectedCn, splitReads, spanningPairs, affinity, wildAffinity} = facts;
   if (filter && !/^pass$/i.test(filter)) notes.push('存在过滤标记：'+filter);
-  if (qc && !/^(pass|ok|通过|[0-9]+×)$/i.test(qc)) notes.push('请核实质控状态：'+qc);
+  if (qc && !/^(pass|ok|通过|[0-9]+×)$/i.test(qc)) notes.push(t('oncologyAssessment.qc', {value: qc}));
   if (facts.pon === 'true') notes.push('正常样本面板中存在该位点，需排查系统性伪影。');
   if (tab === 'snv-indel' && !facts.normalDp) notes.push('未提供配对对照深度，不能确认体细胞来源。');
   if (+facts.normalAltAd > 0) notes.push('对照存在变异支持读段，需复核来源。');
   if (+facts.tumorAltAd > +facts.tumorDp) notes.push('变异支持数超过肿瘤总深度。');
-  if (+facts.depth === 0 || +facts.tumorDp === 0) notes.push('覆盖深度为零，无法判断是否检出。');
+  if (+facts.depth === 0 || +facts.tumorDp === 0) notes.push(t('oncologyAssessment.zero'));
   if (tab === 'germline') {
     const screen: AutomaticAssessment = {
       profile:'germline-screen', contextVersion:'1', state:'insufficient_evidence', score:0,
@@ -79,7 +80,7 @@ export function preAssess(tab: OncologyTab, values: Record<string, unknown>) {
   if (Number.isFinite(+copies) && Number.isFinite(+expectedCn))
     notes.push('拷贝数相对预期值'+ (+copies > +expectedCn ? '偏高' : +copies < +expectedCn ? '偏低' : '一致')+'，需结合平台阈值。');
   if (+splitReads === 0 && +spanningPairs === 0) notes.push('两类融合支持读段均为零。');
-  if (tab === 'chemotherapy' && facts.sampleSource?.toLowerCase() !== 'normal') notes.push('尚未确认正常样本来源，需胚系验证。');
+  if (tab === 'chemotherapy' && facts.sampleSource?.toLowerCase() !== 'normal') notes.push(t('oncologyAssessment.sourceWarning'));
   if (tab === 'biomarkers') {
     if (!facts.threshold) notes.push('未提供阈值，不能独立验证指标判定。');
     if (facts.metric === 'MSI') {
@@ -99,5 +100,5 @@ export function preAssess(tab: OncologyTab, values: Record<string, unknown>) {
   }
   if (Number.isFinite(+affinity) && Number.isFinite(+wildAffinity))
     notes.push('突变型亲和力数值'+ (+affinity < +wildAffinity ? '低于' : +affinity > +wildAffinity ? '高于' : '等于')+'野生型，请核对预测量纲。');
-  return {facts, missing, notes, review:profile.review};
+  return {facts, missing, notes, review:tab === 'chemotherapy' ? t(profile.review) : profile.review};
 }

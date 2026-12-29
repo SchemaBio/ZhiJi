@@ -1,4 +1,5 @@
 'use client';
+import { chemotherapySource } from '../chemotherapy-display';
 
 import { useEffect, useState } from 'react';
 import { DataTable, Input, type Column } from '@schema/ui-kit';
@@ -61,7 +62,8 @@ export function ChemotherapyResultView({ taskId, summary, referenceGenome, activ
     if (id === 'drug' && row.marker) {
       return chemotherapyGuidelines[row.marker.guideline].drugs.map(catalog).join(' / ');
     }
-    return oncologyColumnValue(row, id);
+    const raw = oncologyColumnValue(row, id);
+    return id === 'sampleSource' && typeof raw === 'string' ? chemotherapySource(raw, t) : raw;
   };
   const makeColumn = (id: string, header: string, width: number): Column<ChemotherapyRow> => ({
     id, header, width, sortable: true, align: 'center', accessor: row => display(value(row, id)),

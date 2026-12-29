@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { getMessages } from '@/i18n/messages';
 import { useText } from '@/i18n/useText';
 import { api } from '@/lib/api';
+import { chemotherapySource } from '../chemotherapy-display';
 import { preAssess } from '../assessment';
 import type { OncologyTab } from '../oncology-results';
 import { useInterpretationReadOnly } from './InterpretationLock';
@@ -21,33 +22,34 @@ export function OncologyAssessment({taskId, table, rowId, values, ai = false}: {
 }) {
   const context = useContext(AssessmentContext);
   const t = useText();
-  const labels = getMessages(t.locale).oncologyResults;
+  const { oncologyResults: labels, chemotherapyCatalog: catalog } = getMessages(t.locale);
   const label = (key:string) => typeof labels === 'object' && Object.hasOwn(labels,key)
-    ? t('oncologyResults.'+key) : key;
-  const {facts, missing, notes, review} = preAssess(table, values);
-  const input = JSON.stringify({table, rowId, attemptId:context?.attemptId, version:context?.version,
+    ? t('oncologyResults.'+key) : typeof catalog === 'object' && Object.hasOwn(catalog,key) ? t('chemotherapyCatalog.'+key) : key;
+  const {facts, missing, notes, review} = preAssess(table, values, t);
+  const input = JSON.stringify({table, rowId, locale:t.locale, attemptId:context?.attemptId, version:context?.version,
     facts:{...facts, reference:context?.reference || undefined}});
   return <div className="space-y-3 break-words text-sm">
     <section className="space-y-2 rounded-lg border border-border-default bg-canvas-subtle p-3">
-      <h4 className="font-semibold">本地预评估 · {missing.length ? '证据待补充' : notes.length ? '需重点复核' : '待人工复核'}</h4>
+      <h4 className="font-semibold">{t('oncologyAssessment.local')} · {missing.length ? t('oncologyAssessment.incomplete') : notes.length ? t('oncologyAssessment.priority') : t('oncologyAssessment.pending')}</h4>
       {notes.map(note => <p key={note}>{note}</p>)}
-      {missing.length > 0 && <p className="text-fg-muted">缺少字段 · {missing.map(label).join('、')}</p>}
+      {missing.length > 0 && <p className="text-fg-muted">{t('oncologyAssessment.missing')} · {missing.map(label).join(t.locale.startsWith('zh') ? '、' : ', ')}</p>}
       <p>{review}</p>
       <details>
-        <summary className="cursor-pointer text-accent-fg">查看评估依据（{Object.keys(facts).length}）</summary>
+        <summary className="cursor-pointer text-accent-fg">{t('oncologyAssessment.facts', {count:Object.keys(facts).length})}</summary>
         {Object.entries(facts).map(([k,v]) => <div className="mt-1 flex justify-between gap-2 text-xs" key={k}>
-          <span className="text-fg-muted">{label(k)}</span><span className="min-w-0">{v}</span>
+          <span className="text-fg-muted">{label(k)}</span><span className="min-w-0">{k === 'sampleSource' ? chemotherapySource(v,t) : v.startsWith('chemotherapyCatalog.') || v.startsWith('oncologyResults.') ? t(v) : v}</span>
         </div>)}
-        {context?.reference && <p>参考基因组 · {context.reference}</p>}
+        {context?.reference && <p>{t('oncologyAssessment.reference')} · {context.reference}</p>}
       </details>
     </section>
     {ai && (context?.attemptId && Object.keys(facts).length
       ? <Draft key={taskId+input} taskId={taskId} input={input} />
-      : <p>缺少结果批次或评估依据，无法进行 AI 评估。</p>)}
+      : <p>{t('oncologyAssessment.noInput')}</p>)}
   </div>;
 }
 
 function Draft({taskId,input}:{taskId:string; input:string}) {
+  const t = useText();
   const readOnly = useInterpretationReadOnly();
   const [view,setView] = useState<View>();
   const [busy,setBusy] = useState(false);
@@ -57,7 +59,7 @@ function Draft({taskId,input}:{taskId:string; input:string}) {
     const controller = new AbortController();
     api.post<View>(url, JSON.parse(input), {signal:controller.signal})
       .then(data => { if (!controller.signal.aborted) setView(data); })
-      .catch(() => { if (!controller.signal.aborted) setError('无法读取评估记录，请刷新后重试。'); });
+      .catch(() => { if (!controller.signal.aborted) setError('oncologyAssessment.loadError'); });
     return () => controller.abort();
   }, [url,input]);
 
@@ -67,25 +69,25 @@ function Draft({taskId,input}:{taskId:string; input:string}) {
     try {
       setView(await api.post<View>(url,{...JSON.parse(input),generate:true}));
     } catch {
-      setError('未能确认评估结果，请重新打开此页核对记录、权限和模型配置。');
+      setError('oncologyAssessment.generateError');
     } finally { setBusy(false); }
   }
   const draft = view?.draft;
   return <section className="space-y-3 rounded-lg border border-border-default p-3">
-    <h4 className="font-semibold">AI 评估 · 供人工复核</h4>
-    {error && <p role="alert">{error}</p>}
-    {!view && !error && <p role="status">正在读取评估记录…</p>}
+    <h4 className="font-semibold">{t('oncologyAssessment.ai')}</h4>
+    {error && <p role="alert">{t(error)}</p>}
+    {!view && !error && <p role="status">{t('oncologyAssessment.loading')}</p>}
     {draft ? <>
       <p>{draft.result.summary}</p>
-      <h5 className="font-medium">证据分析</h5>
+      <h5 className="font-medium">{t('oncologyAssessment.evidence')}</h5>
       {draft.result.evidence.map((s,i) => <p key={i}>{s}</p>)}
-      <h5 className="font-medium">局限与待核查项</h5>
+      <h5 className="font-medium">{t('oncologyAssessment.limitations')}</h5>
       {draft.result.limitations.map((s,i) => <p key={i}>{s}</p>)}
-      <p className="text-xs text-fg-muted">{draft.model} · {new Date(view.createdAt!).toLocaleString()} · 草稿已保存，未写入人工结论</p>
-    </> : view && (readOnly ? <p>只读状态，暂无评估记录。</p> : !view.enabled ? <p>当前服务未启用 AI 评估。</p> : <>
-      <p className="text-xs text-fg-muted">点击后将上述评估依据发送至机构配置的模型，结果自动保存为草稿。</p>
+      <p className="text-xs text-fg-muted">{draft.model} · {new Date(view.createdAt!).toLocaleString(t.locale)} · {t('oncologyAssessment.saved')}</p>
+    </> : view && (readOnly ? <p>{t('oncologyAssessment.readonly')}</p> : !view.enabled ? <p>{t('oncologyAssessment.disabled')}</p> : <>
+      <p className="text-xs text-fg-muted">{t('oncologyAssessment.notice')}</p>
       <button type="button" disabled={busy} className="rounded-md border border-border-default px-3 py-2 text-accent-fg disabled:opacity-50" onClick={generate}>
-        {busy ? '评估中…' : '生成 AI 评估'}
+        {busy ? t('oncologyAssessment.busy') : t('oncologyAssessment.generate')}
       </button>
     </>)}
   </section>;

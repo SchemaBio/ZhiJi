@@ -1,4 +1,5 @@
 'use client';
+import { chemotherapySource } from '../chemotherapy-display';
 
 import { OncologyAssessment } from './OncologyAssessment';
 import { SomaticCNVPlot } from './SomaticCNVPlot';
@@ -136,7 +137,11 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
     if (typeof value !== 'string') return String(value);
     return value.startsWith('oncologyResults.') || value.startsWith('chemotherapyCatalog.') ? t(value) : value;
   };
-  const value = (key: string) => oncologyColumnValue(row, key);
+  const value = (key: string) => {
+    const raw = oncologyColumnValue(row, key);
+    return tab === 'chemotherapy' && key === 'sampleSource' && typeof raw === 'string'
+      ? chemotherapySource(raw, t) : raw;
+  };
   const visible = (key: string) => value(key) != null && value(key) !== '';
   const renderFields = (fields: string[]) => <dl className="divide-y divide-border-subtle">
     {fields.map(key => <div key={key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-3 py-2 text-sm">
