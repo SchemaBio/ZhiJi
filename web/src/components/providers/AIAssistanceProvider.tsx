@@ -16,7 +16,8 @@ const Context = React.createContext<AssistanceContext | null>(null);
 const PREFIX = 'zhiji:ai-charge-confirmation:v2:';
 const FEATURES: AIFeature[] = ['hpo', 'acmg', 'svcv4', 'cnv_gain', 'cnv_loss'];
 
-export function AIAssistanceProvider({ children, adapter = httpAIAssistanceAdapter, deployment = getRuntimeBackendFlavor() === 'cuttlefish' ? 'saas' : 'opensource', scope = 'session' }: {
+export function AIAssistanceProvider({ children, deployment = getRuntimeBackendFlavor() === 'cuttlefish' ? 'saas' : 'opensource',
+  adapter = deployment === 'saas' ? httpAIAssistanceAdapter : pendingAIAssistanceAdapter, scope = 'session' }: {
   children: React.ReactNode; adapter?: AIAssistanceAdapter; deployment?: AIDeployment; scope?: string;
 }) {
   const [settings, setSettings] = React.useState<AIAssistanceSettings>({ enabled: deployment === 'saas', connected: false, configured: false });
@@ -28,7 +29,9 @@ export function AIAssistanceProvider({ children, adapter = httpAIAssistanceAdapt
     const controller = new AbortController();
     setSettings({ enabled: deployment === 'saas', connected: false, configured: false });
     const refresh = () => { void adapter.getSettings(deployment, controller.signal).then(value => { if (!controller.signal.aborted) setSettings(value); }).catch(() => { if (!controller.signal.aborted) setSettings(previous => ({ ...previous, connected: false, configured: false })); }); };
-    refresh(); const timer = setInterval(refresh, 30000);
+    refresh();
+    if (adapter === pendingAIAssistanceAdapter) return () => controller.abort();
+    const timer = setInterval(refresh, 30000);
     return () => { clearInterval(timer); controller.abort(); };
   }, [adapter, deployment, sessionKey]);
   const skipConfirmation = React.useCallback((feature: AIFeature) => skipped[feature] === true, [skipped]);

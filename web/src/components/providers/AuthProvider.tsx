@@ -152,7 +152,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // redirect). Only fetch org after we know the session is valid.
         const currentUser = await authApi.getCurrentUser();
         if (cancelled) return;
-        const currentOrg = await authApi.getCurrentOrganization().catch(() => null);
+        const currentOrg = getRuntimeBackendFlavor() === 'cuttlefish'
+          ? await authApi.getCurrentOrganization().catch(() => null)
+          : null;
         if (cancelled) return;
         applySession(
           currentUser,
