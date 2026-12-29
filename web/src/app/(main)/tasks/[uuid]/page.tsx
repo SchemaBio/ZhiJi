@@ -19,6 +19,7 @@ import {AssessmentStatusBar} from './components/AssessmentStatusBar';
 import { getOncologyTabs, isOncologyResultTab, isPairedOncologyTask, isRnaFusionTask, type SNVResultLocus } from './oncology-results';
 import { ChemotherapyResultView } from './components/ChemotherapyResultView';
 import { OncologyResultView } from './components/OncologyResultView';
+import { CNVSexWarning } from './components/CNVSexWarning';
 import { useTabState } from './hooks/useTabState';
 import { useVariantPreload } from './hooks/useVariantPreload';
 import { getResultContext, clearTaskRowSnapshots } from './result-api';
@@ -418,6 +419,8 @@ export default function AnalysisDetailPage() {
         <span>{t('oncologyResults.cancer')} <strong className="font-medium text-fg-default">{sample?.cancerType || '—'}</strong></span>
         <span>{t('oncologyResults.reference')} <strong className="font-medium text-fg-default">{resultContext?.reference.declaredId || '—'}</strong></span>
       </div> : sample && <SampleSummaryCard key={sample.id} sample={sample} onSampleChange={setSample} />}
+      {oncologyTabs && resultContext && (activeTab === 'overview' || activeTab.startsWith('cnv-')) &&
+        <CNVSexWarning context={resultContext} />}
 
       </div>
       <div className="min-h-0 flex-1 flex flex-col overflow-hidden px-3 pb-3 md:px-4 md:pb-4">

@@ -119,3 +119,21 @@ it('finds the reciprocal fusion by its event ID across pages without rewriting t
   expect(screen.getByRole('searchbox')).toHaveValue('');
   expect(screen.getByText('第 52 / 52 条')).toBeVisible();
 });
+
+it('shows the MSI score, interpretation, site counts and threshold together', async () => {
+  vi.mocked(getOncologyResultTable).mockResolvedValueOnce({ rows: [{
+    id: 'MSI', values: { metric: 'MSI', result: '6.35%', interpretation: 'MSS' },
+    details: { unstableSites: 31, analyzableSites: 488, threshold: '≥20% MSI-H', usedBaseline: false },
+  }] });
+  render(<OncologyResultView {...props} tab="biomarkers" activeRow={null} />);
+  expect(await screen.findByRole('button', { name: /6.35%.*MSS.*31 \/ 488.*≥20% MSI-H.*否/ })).toBeInTheDocument();
+});
+
+it('shows hotspot FILTER and tumor support in the list', async () => {
+  vi.mocked(getOncologyResultTable).mockResolvedValueOnce({ rows: [{
+    ...rows[0], variant: { ...rows[0].variant, filter: 'strand_bias', tumorAltAd: 22, tumorDp: 1871 },
+  }] });
+  render(<SNVIndelTab taskId="task" table="hotspot" />);
+  expect(await screen.findByText('strand_bias')).toBeInTheDocument();
+  expect(screen.getByText('22/1871')).toBeInTheDocument();
+});

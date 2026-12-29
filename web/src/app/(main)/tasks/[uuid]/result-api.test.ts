@@ -178,3 +178,19 @@ it('saves oncology row marks against the current result version', async () => {
     expect.objectContaining({ expectedVersion: 4, adjustments: { pinned: true } }),
   );
 });
+
+it('normalizes hotspot indels and retains the original somatic evidence and review', async () => {
+  vi.mocked(api.get).mockResolvedValueOnce({ rows: ['DEL', 'INS', 'DELINS'].map(variantType => ({
+    id: variantType, values: {}, variant: {
+      variantType, interpretation: 'saved', annotationValues: {
+        Filter: 'PASS', Tumor_Alt_AD: '22', Tumor_DP: '1871', AD: '1849,22', Tumor_AF: '0.0118',
+      },
+    },
+  })) });
+  const { rows } = await getOncologyResultTable('somatic-test', 'hotspot');
+  expect(rows.map(row => row.variant?.variantType)).toEqual(['Deletion', 'Insertion', 'Complex']);
+  expect(rows[0].variant).toMatchObject({
+    interpretation: 'saved', filter: 'PASS', tumorAltAd: 22, tumorDp: 1871, tumorAf: 0.0118,
+    proband: { alleleDepth: '1849,22' },
+  });
+});

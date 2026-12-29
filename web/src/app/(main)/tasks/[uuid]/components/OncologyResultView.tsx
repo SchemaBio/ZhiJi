@@ -260,6 +260,7 @@ export function OncologyResultView({
   const label = (key: string) => t('oncologyResults.' + key);
   const display = (value: OncologyValue | undefined) => {
     if (value == null || value === '') return '—';
+    if (typeof value === 'boolean') return t(value ? 'kinship.yes' : 'kinship.no');
     if (typeof value === 'bigint') return Number(value).toLocaleString(t.locale);
     if (typeof value === 'number') return value.toLocaleString(t.locale, { maximumFractionDigits: 6 });
     if (typeof value !== 'string') return String(value);
@@ -466,13 +467,23 @@ export function OncologyResultView({
                     key={row.id}
                     type="button"
                     onClick={() => locateRow({ rowId: row.id })}
-                    className="rounded-lg border border-border-default bg-canvas-default px-3 py-2 text-left hover:bg-canvas-subtle"
+                    className={`rounded-lg border border-border-default bg-canvas-default px-3 py-2 text-left hover:bg-canvas-subtle ${row.id === 'MSI' ? 'col-span-2' : ''}`}
                   >
                     <span className="block text-xs text-fg-muted">{display(row.values.metric)}</span>
                     <span className="font-semibold text-fg-default">
-                      {display(row.values.result === null ? row.values.status : row.values.result)}
+                      {display(row.id !== 'MSI' && row.values.result === null ? row.values.status : row.values.result)}
                     </span>
-                    {row.values.interpretation && (
+                    {row.id === 'MSI' && (
+                      <span className="ml-2 text-sm font-medium">{display(row.values.interpretation)}</span>
+                    )}
+                    {row.id === 'MSI' && row.details && (
+                      <span className="mt-1 flex flex-wrap gap-x-3 text-xs text-fg-muted">
+                        <span>{label('unstableSites')} / {label('analyzableSites')} {display(row.details.unstableSites ?? row.details.variantCount)} / {display(row.details.analyzableSites)}</span>
+                        <span>{label('threshold')} {display(row.details.threshold)}</span>
+                        <span>{label('usedBaseline')} {display(row.details.usedBaseline)}</span>
+                      </span>
+                    )}
+                    {row.id !== 'MSI' && row.values.interpretation && (
                       <span className="block text-[11px] text-fg-muted">{display(row.values.interpretation)}</span>
                     )}
                   </button>

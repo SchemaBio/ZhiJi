@@ -182,6 +182,7 @@ export function SomaticFilterToolbar({
             <button
               type="button"
               onClick={() => setExecutionMode('dynamic')}
+              aria-pressed={state.executionMode === 'dynamic'}
               className={
                 'rounded px-2 py-0.5 text-[11px] font-medium ' +
                 (state.executionMode === 'dynamic'
@@ -194,6 +195,7 @@ export function SomaticFilterToolbar({
             <button
               type="button"
               onClick={() => setExecutionMode('tag')}
+              aria-pressed={state.executionMode === 'tag'}
               className={
                 'rounded px-2 py-0.5 text-[11px] font-medium ' +
                 (state.executionMode === 'tag'
@@ -354,6 +356,9 @@ export function SomaticFilterToolbar({
       {/* Collapsible rule & threshold fine-tuning drawer */}
       {drawerOpen && (
         <div className="mt-2 space-y-2 border-t border-border-subtle pt-2.5">
+          {state.table.startsWith('cnv-') && state.executionMode === 'tag' && (
+            <p className="text-xs text-fg-muted">{t('somaticFilter.modeDynamic')}</p>
+          )}
           {state.table === 'snv-indel' && (
             <SNVRulesEditor
               rules={state.rules}

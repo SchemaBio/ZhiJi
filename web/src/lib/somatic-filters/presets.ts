@@ -298,11 +298,11 @@ export function createSomaticFilterPreset(
     case 'snv-indel':
       return { table, mode, preset, executionMode: 'dynamic', rules: defaultSNVRules(mode, preset) };
     case 'cnv-gene':
-      return { table, mode, preset, executionMode: 'dynamic', rules: defaultCNVGeneRules(preset) };
+      return { table, mode, preset, executionMode: preset === 'strict_default' ? 'tag' : 'dynamic', rules: defaultCNVGeneRules(preset) };
     case 'cnv-exon':
-      return { table, mode, preset, executionMode: 'dynamic', rules: defaultCNVExonRules(preset) };
+      return { table, mode, preset, executionMode: preset === 'strict_default' ? 'tag' : 'dynamic', rules: defaultCNVExonRules(preset) };
     case 'cnv-chrom':
-      return { table, mode, preset, executionMode: 'dynamic', rules: defaultCNVChromRules(preset) };
+      return { table, mode, preset, executionMode: preset === 'strict_default' ? 'tag' : 'dynamic', rules: defaultCNVChromRules(preset) };
     case 'fusion':
       return {
         table,

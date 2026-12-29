@@ -332,6 +332,11 @@ function compileFusion(rules: FusionFilterRules, executionMode: 'dynamic' | 'tag
  * for DuckDB-Wasm SQL compilation. Returns `undefined` when no filtering is active (`raw_all`).
  */
 export function compileSomaticFilter(state: SomaticFilterState): SomaticWhereNode | undefined {
+  // The imported overview counts only PASS rows, even when additional rows are marked.
+  if (state.preset === 'strict_default' && state.executionMode === 'tag' &&
+      (state.table === 'cnv-gene' || state.table === 'cnv-exon' || state.table === 'cnv-chrom')) {
+    return { kind: 'cmp', column: 'Soft_Filter', op: '=', value: 'PASS' };
+  }
   if (state.preset === 'raw_all' && state.executionMode !== 'tag') {
     // Still allow quick slices if toggled on in raw_all
     if (state.table === 'fusion') {

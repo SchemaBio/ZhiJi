@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strconv"
@@ -509,6 +510,9 @@ func importSummary(ctx context.Context, db *gorm.DB, opts ImportOptions) (*Impor
 		}
 	}
 	sort.Strings(parquetTables)
+	if gene, ok := oncologySummary["cnv-gene"].(map[string]interface{}); ok {
+		gene["sampleSex"] = inferredSex
+	}
 
 	if len(chemoRows) > 0 {
 		oncologySummary["chemotherapy"] = map[string]interface{}{"state": "ready", "total": len(chemoRows)}
@@ -1186,6 +1190,21 @@ func passesStrictDefaultSNV(r *SNVParquetRow, isPaired bool) bool {
 	return true
 }
 
+// Keep allele-specific evidence in sync with the Parquet column names used by
+// the SNV table. Omit absent optional fields while preserving measured zeros.
+func snvAnnotations(row *SNVParquetRow) map[string]string {
+	value := reflect.ValueOf(row).Elem()
+	annotations := make(map[string]string, value.NumField())
+	for i := 0; i < value.NumField(); i++ {
+		key, _, _ := strings.Cut(value.Type().Field(i).Tag.Get("parquet"), ",")
+		field := reflect.Indirect(value.Field(i))
+		if key != "" && field.IsValid() {
+			annotations[key] = fmt.Sprint(field.Interface())
+		}
+	}
+	return annotations
+}
+
 func buildOncologySNVRow(r *SNVParquetRow, kind string) map[string]interface{} {
 	var tVaf, nVaf interface{}
 	if r.TumorAF != nil {
@@ -1221,6 +1240,15 @@ func buildOncologySNVRow(r *SNVParquetRow, kind string) map[string]interface{} {
 			"ref":                 r.Ref,
 			"alt":                 r.Alt,
 			"variantType":         r.Type,
+			"annotationValues":    snvAnnotations(r),
+			"filter":              r.Filter,
+			"gnomadAF":            r.GnomADAF,
+			"gnomadEasAF":         r.GnomADAFEAS,
+			"clinvarRevStat":      r.ClinVarRevStat,
+			"clinvarDn":           r.ClinVarDN,
+			"alphaMissenseAM":     r.AlphaMissenseAM,
+			"alphaMissenseAMC":    r.AlphaMissenseAMC,
+			"rsId":                r.ExistingVariation,
 			"zygosity":            r.Zygosity,
 			"alleleFrequency":     tVaf,
 			"depth":               r.TumorDP,
@@ -1833,71 +1861,75 @@ func buildBiomarkerRows(m *SummaryManifest) []map[string]interface{} {
 }
 
 func parseMSIReport(content string) map[string]interface{} {
-	// Support both JSON and MSIsensor-pro TSV summary
 	var obj map[string]interface{}
-	if json.Unmarshal([]byte(content), &obj) == nil && len(obj) > 0 {
-		pct := obj["percent"]
-		if pct == nil {
-			pct = obj["msi_score"]
-		}
-		interp := "MSS"
-		if f, ok := toFloat(pct); ok && f >= 20.0 {
-			interp = "MSI-H"
-		}
-		return map[string]interface{}{
-			"id": "MSI",
-			"values": map[string]interface{}{
-				"metric":         "MSI",
-				"result":         pct,
-				"interpretation": firstNonEmptyStr(asString(obj["status"]), interp),
-				"status":         "oncologyResults.ready",
-				"method":         "MSIsensor-pro",
-			},
-			"details": map[string]interface{}{
-				"analyzableSites": obj["total_sites"],
-				"variantCount":    obj["unstable_sites"],
-				"threshold":       "≥20% MSI-H",
-			},
-		}
-	}
-	lines := strings.Split(strings.TrimSpace(content), "\n")
-	if len(lines) >= 2 {
-		cols := strings.Split(strings.TrimSpace(lines[1]), "\t")
-		if len(cols) >= 3 {
-			totalSites := parseIntDefault(cols[0], 0)
-			unstable := parseIntDefault(cols[1], 0)
-			pct := parseFloatDefault(cols[2], 0)
-			interp := "MSS"
-			if pct >= 20.0 {
-				interp = "MSI-H"
-			}
-			return map[string]interface{}{
-				"id": "MSI",
-				"values": map[string]interface{}{
-					"metric":         "MSI",
-					"result":         fmt.Sprintf("%.2f%% (%s)", pct, interp),
-					"interpretation": interp,
-					"status":         "oncologyResults.ready",
-					"method":         "MSIsensor-pro",
-				},
-				"details": map[string]interface{}{
-					"analyzableSites": totalSites,
-					"variantCount":    unstable,
-					"threshold":       "≥20% MSI-H",
-				},
+	if json.Unmarshal([]byte(content), &obj) != nil {
+		obj = nil
+		lines := strings.Split(strings.TrimSpace(content), "\n")
+		if len(lines) >= 2 {
+			cols := strings.Split(strings.TrimSpace(lines[1]), "\t")
+			if len(cols) >= 3 {
+				total, e1 := strconv.Atoi(cols[0])
+				unstable, e2 := strconv.Atoi(cols[1])
+				if e1 == nil && e2 == nil && total > 0 && unstable >= 0 && unstable <= total {
+					obj = map[string]interface{}{"total_sites": total, "unstable_sites": unstable, "percent": cols[2]}
+				}
 			}
 		}
 	}
-	return map[string]interface{}{
-		"id": "MSI",
-		"values": map[string]interface{}{
-			"metric":         "MSI",
-			"result":         nil,
-			"interpretation": "无法解析",
-			"status":         "oncologyResults.indeterminate",
-			"method":         "MSIsensor-pro",
-		},
+	values := map[string]interface{}{"metric": "MSI", "result": nil, "interpretation": "无法解析", "status": "oncologyResults.indeterminate", "method": "MSIsensor-pro"}
+	details := map[string]interface{}{"analyzableSites": obj["total_sites"], "unstableSites": obj["unstable_sites"], "usedBaseline": obj["used_baseline"]}
+	row := map[string]interface{}{"id": "MSI", "values": values, "details": details}
+	// Legacy JSON and TSV reports did not include method thresholds.
+	high, low := 20.0, 10.0
+	for key, dst := range map[string]*float64{"msi_high_threshold": &high, "msi_low_threshold": &low} {
+		if raw, exists := obj[key]; exists {
+			n, ok := toFloat(raw)
+			if !ok || n < 0 || n > 100 {
+				return row
+			}
+			*dst = n
+		}
 	}
+	if low >= high {
+		return row
+	}
+	details["threshold"] = fmt.Sprintf("≥%g%% MSI-H, ≥%g%% & <%g%% MSI-L", high, low, high)
+	var score interface{}
+	for _, key := range []string{"msi_score_pct", "percent", "msi_score"} {
+		if obj[key] != nil {
+			score = obj[key]
+			break
+		}
+	}
+	pct, ok := toFloat(score)
+	status := strings.TrimSpace(asString(obj["status"]))
+	if !ok || !(pct >= 0 && pct <= 100) {
+		if status != "" {
+			values["interpretation"] = status
+		}
+		return row
+	}
+	values["result"] = fmt.Sprintf("%.2f%%", pct)
+	total, hasTotal := toFloat(obj["total_sites"])
+	minSites, _ := toFloat(obj["min_sites"])
+	if status == "" {
+		switch {
+		case hasTotal && (total <= 0 || total < minSites):
+			status = "INSUFFICIENT_SITES"
+		case pct >= high:
+			status = "MSI-H"
+		case pct >= low:
+			status = "MSI-L"
+		default:
+			status = "MSS"
+		}
+	}
+	values["interpretation"] = status
+	switch status {
+	case "MSI-H", "MSI-L", "MSS":
+		values["status"] = "oncologyResults.ready"
+	}
+	return row
 }
 
 func buildQCSummaries(m *SummaryManifest, isPaired bool) ([]map[string]interface{}, map[string]interface{}, []map[string]interface{}) {

@@ -2,7 +2,7 @@ import type { OncologyResultTable } from './oncology-results';
 import type { PaginatedResult, SNVIndel, TableFilterState } from './types';
 
 const columnTypes = {
-  Gene: 'text', Chromosome: 'text', Position: 'number', Ref: 'text', Alt: 'text', Type: 'enum',
+  Gene: 'text', Chromosome: 'text', Position: 'number', Ref: 'text', Alt: 'text', Type: 'enum', Filter: 'text',
   Depth: 'number', VAF: 'number', GnomAD_AF: 'number', GnomAD_AF_EAS: 'number',
   ClinVar_Sig: 'text', acmgClassification: 'enum', Transcript: 'text', HGVS_c: 'text', HGVS_p: 'text',
   focused: 'boolean', pinned: 'boolean',
@@ -12,7 +12,7 @@ function columns(row: SNVIndel): Record<string, string | number | boolean | unde
   return {
     ...row.annotationValues,
     Gene: row.gene, Chromosome: row.chromosome, Position: row.position || undefined, Ref: row.ref, Alt: row.alt,
-    Type: row.variantType, Depth: Number.isFinite(row.depth) ? row.depth : undefined, VAF: row.alleleFrequency,
+    Type: row.variantType, Filter: row.filter, Depth: Number.isFinite(row.depth) ? row.depth : undefined, VAF: row.alleleFrequency,
     GnomAD_AF: row.gnomadAF, GnomAD_AF_EAS: row.gnomadEasAF, ClinVar_Sig: row.clinvarSignificance,
     acmgClassification: row.acmgClassification, Transcript: row.transcript, HGVS_c: row.hgvsc, HGVS_p: row.hgvsp,
     focused: row.focused, pinned: row.pinned,
@@ -42,7 +42,7 @@ function matchesCell(cell: ReturnType<typeof columns>[string], filter: NonNullab
 }
 
 const sortFields: Record<string, string> = {
-  gene: 'Gene', position: 'Position', depth: 'Depth', alleleFrequency: 'VAF', gnomadAF: 'GnomAD_AF',
+  filter: 'Filter', tumorAf: 'VAF', normalAf: 'Normal_AF', tlod: 'TLOD', impact: 'Impact', gene: 'Gene', position: 'Position', depth: 'Depth', alleleFrequency: 'VAF', gnomadAF: 'GnomAD_AF',
   gnomadEasAF: 'GnomAD_AF_EAS', clinvarSignificance: 'ClinVar_Sig',
 };
 

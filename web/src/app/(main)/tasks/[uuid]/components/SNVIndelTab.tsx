@@ -400,20 +400,22 @@ export function SNVIndelTab({
       id: 'variantType',
       header: t("history.variantType6c1aef"),
       accessor: (row) => {
-        if (row.hotspotTargetOnly && !row.alt) return '—';
+        if (!row.variantType || (row.hotspotTargetOnly && !row.alt)) return '—';
         const typeLabels = { SNV: 'SNV', Insertion: t("tasks.insertion022bf3"), Deletion: t("history.deletion2fe9b7"), Complex: t("tasks.complex2415d7") };
-        return <VariantTypeBadge value={row.variantType}>{typeLabels[row.variantType]}</VariantTypeBadge>;
+        return <VariantTypeBadge value={row.variantType}>{typeLabels[row.variantType] ?? row.variantType}</VariantTypeBadge>;
       },
       width: 80,
       align: 'center',
     },
-    ...(useSomaticEngine ? [
+    ...(useSomaticEngine || table === 'hotspot' ? [
       {
         id: 'filter',
         header: 'FILTER',
         accessor: (row: SNVIndel) => {
-          const tags = splitFilterTags(row.filter || 'PASS');
-          const isPass = tags.length === 0 || (tags.length === 1 && tags[0] === 'PASS');
+          if (!row.filter?.trim() || row.filter.trim() === '.') return '—';
+          const tags = splitFilterTags(row.filter);
+          if (!tags.length) return '—';
+          const isPass = tags.length === 1 && tags[0] === 'PASS';
           const reasonHint = isPass
             ? 'PASS'
             : tags.map(tag => `${tag}: ${describeFilterTag(tag)}`).join(' · ');

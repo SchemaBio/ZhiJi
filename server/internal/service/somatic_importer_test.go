@@ -35,9 +35,40 @@ func TestSomaticHotspotAltImport(t *testing.T) {
 	if len(rows) != 6 || stats.total != 6 || len(hits) != 2 {
 		t.Fatalf("rows=%d total=%d supported hotspots=%d", len(rows), stats.total, len(hits))
 	}
+	v := hits[0]["variant"].(map[string]interface{})
+	a := v["annotationValues"].(map[string]string)
+	if v["id"] != rows[1].ID || v["alt"] != "C" || a["Filter"] != "PASS" || a["Tumor_Alt_AD"] != "4" || a["Tumor_Ref_AD"] != "30" || a["Tumor_DP"] != "39" || a["AD"] != rows[1].AD {
+		t.Fatalf("hotspot evidence mismatch: %v", v)
+	}
+	if _, ok := a["Normal_DP"]; ok {
+		t.Fatal("missing normal depth should not be converted to zero")
+	}
 	for i, want := range []bool{false, true, true, true, false, true} {
 		if rows[i].IsHotspot != want {
 			t.Errorf("row %d hotspot=%v, want %v", i, rows[i].IsHotspot, want)
+		}
+	}
+}
+
+func TestMSIReportEvidence(t *testing.T) {
+	row := parseMSIReport(`{"msi_score_pct":6.35,"status":"MSS","total_sites":488,"unstable_sites":31,"used_baseline":false,"msi_high_threshold":18,"msi_low_threshold":8}`)
+	v := row["values"].(map[string]interface{})
+	d := row["details"].(map[string]interface{})
+	if v["result"] != "6.35%" || v["interpretation"] != "MSS" || d["analyzableSites"] != 488.0 || d["unstableSites"] != 31.0 || d["usedBaseline"] != false || !strings.Contains(d["threshold"].(string), "≥18%") {
+		t.Fatalf("incorrect MSI report: %v", row)
+	}
+	for input, want := range map[string]string{
+		`{"total_sites":488}`:                               "无法解析",
+		`{"msi_score_pct":0}`:                               "MSS",
+		`{"percent":9,"msi_low_threshold":9}`:               "MSI-L",
+		`{"msi_score":19,"msi_high_threshold":19}`:          "MSI-H",
+		`{"msi_score_pct":0,"min_sites":5,"total_sites":2}`: "INSUFFICIENT_SITES",
+		"total\tunstable\tpct\n100\t20\t20":                 "MSI-H",
+		"total\tunstable\tpct\n100\t0\tNA":                  "无法解析",
+	} {
+		values := parseMSIReport(input)["values"].(map[string]interface{})
+		if values["interpretation"] != want || (want == "无法解析" && values["status"] != "oncologyResults.indeterminate") {
+			t.Errorf("input %s: got %v, want %s", input, values, want)
 		}
 	}
 }

@@ -106,6 +106,8 @@ export function ResultOverview({ context, onNavigate, sample, snapshot = [], onc
           <div><h3 id="result-counts-heading" className="text-sm font-semibold text-fg-default">{t("tasks.resultTypeOverviewff056f")}</h3></div>
           <CopyTableButton rows={rows} label={t("tasks.copy4edd1d")} />
         </header>
+        {hasFilteredBreakdown && counts.some(item => item.key.startsWith('cnv-') && typeof item.count?.filteredTotal === 'number') &&
+          <p className="px-3 py-2 text-xs text-fg-muted">{t('oncologyQc.cnvCountRule')}</p>}
         <div className="overflow-x-auto">
           <table className="w-full select-text border-collapse text-left text-sm">
             <thead className="bg-canvas-subtle text-xs text-fg-muted"><tr>{rows[0].map(label => <th key={label} scope="col" className="whitespace-nowrap px-3 py-2 font-medium">{label}</th>)}</tr></thead>

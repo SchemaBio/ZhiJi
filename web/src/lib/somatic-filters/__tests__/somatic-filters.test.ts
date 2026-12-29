@@ -81,14 +81,27 @@ describe('somatic-filters compiler & SQL integration', () => {
     }
   });
 
+  it('matches imported PASS counts on initial CNV views without adding marked records', () => {
+    for (const table of ['cnv-gene', 'cnv-exon', 'cnv-chrom'] as const) {
+      for (const mode of ['tumor_only', 'pair'] as const) {
+        const state = createSomaticFilterPreset(table, mode, 'strict_default');
+        expect(state.executionMode).toBe('tag');
+        expect(compileSomaticFilter(state)).toEqual({ kind: 'cmp', column: 'Soft_Filter', op: '=', value: 'PASS' });
+        const dynamic = compileSomaticFilter({ ...state, executionMode: 'dynamic' });
+        expect(JSON.stringify(dynamic)).toContain('"focused"');
+        expect(JSON.stringify(dynamic)).toContain('"pinned"');
+      }
+    }
+  });
+
   it('compiles CNV gene & exon presets with Expected_CN diploid/haploid scaling and tiered exon gating', () => {
-    const geneAst = compileSomaticFilter(createSomaticFilterPreset('cnv-gene', 'pair', 'strict_default'));
+    const geneAst = compileSomaticFilter({ ...createSomaticFilterPreset('cnv-gene', 'pair', 'strict_default'), executionMode: 'dynamic' });
     const geneSql = compileWhereNode(geneAst!, CNV_GENE_COLS);
     expect(geneSql).toContain('CASE WHEN');
     expect(geneSql).toContain('ABS(TRY_CAST');
     expect(geneSql).toContain('>= 3');
 
-    const exonAst = compileSomaticFilter(createSomaticFilterPreset('cnv-exon', 'pair', 'strict_default'));
+    const exonAst = compileSomaticFilter({ ...createSomaticFilterPreset('cnv-exon', 'pair', 'strict_default'), executionMode: 'dynamic' });
     const exonSql = compileWhereNode(exonAst!, CNV_GENE_COLS);
     expect(exonSql).toContain('t."Affected_Exons"');
     expect(exonSql).toContain('>= 3.5');

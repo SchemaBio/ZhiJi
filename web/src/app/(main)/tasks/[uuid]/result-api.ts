@@ -259,7 +259,7 @@ function variantType(type: unknown): SNVIndel['variantType'] {
   const value = s(type).toUpperCase();
   if (value === 'INS' || value === 'INSERTION') return 'Insertion';
   if (value === 'DEL' || value === 'DELETION') return 'Deletion';
-  if (value === 'MNP' || value === 'COMPLEX') return 'Complex';
+  if (value === 'DELINS' || value === 'MNP' || value === 'COMPLEX') return 'Complex';
   return 'SNV';
 }
 
@@ -886,6 +886,15 @@ export async function getOncologyResultTable(taskId: string, tab: OncologyResult
     '/v1/tasks/' + encodeURIComponent(taskId) + '/results/oncology/' + encodeURIComponent(tab),
     { signal },
   );
+  if (tab === 'hotspot') {
+    table.rows = table.rows.map(row => {
+      const variant = row.variant;
+      if (!variant || variant.hotspotTargetOnly) return row;
+      // Preserve saved hotspot interpretations, while decoding raw annotations like the SNV table.
+      const mapped = mapSNV({ ...variant, filter: variant.filter ?? row.details?.filter });
+      return { ...row, variant: { ...mapped, ...variant, variantType: mapped.variantType } };
+    });
+  }
   // The server's Parquet fallback returns the original column names in values.
   if (tab === 'cnv-gene' || tab === 'cnv-exon' || tab === 'cnv-chrom') {
     table.rows = table.rows.map(row => Object.hasOwn(row.values, 'Chromosome') && Object.hasOwn(row.values, 'Start')

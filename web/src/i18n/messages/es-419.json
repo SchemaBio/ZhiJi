@@ -3851,6 +3851,8 @@
     "threshold": "Umbral",
     "analyzableSites": "Loci evaluables",
     "analyzableMb": "Región evaluable (Mb)",
+    "unstableSites": "Sitios inestables",
+    "usedBaseline": "Uso de referencia",
     "variantCount": "Variantes incluidas",
     "wildPeptide": "Péptido de tipo silvestre",
     "wildAffinity": "Afinidad predicha del péptido silvestre (nM)",
@@ -3991,6 +3993,8 @@
     "thioguanine": "Tioguanina"
   },
   "oncologyQc": {
+    "cnvSexConflict": "Las estimaciones de sexo difieren. SRY ({reads} lecturas) indica {sry} y las señales X/Y de CNV indican {cnv}. Verifica la muestra y las copias esperadas de X/Y.",
+    "cnvCountRule": "Los recuentos filtrados y las listas iniciales de CNV usan etiquetas PASS. El recálculo dinámico puede cambiar los recuentos.",
     "pairSamples": "Muestras pareadas",
     "agreementRate": "Concordancia",
     "siteCount": "Loci comparados",

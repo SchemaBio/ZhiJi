@@ -3851,6 +3851,8 @@
     "threshold": "判定阈值",
     "analyzableSites": "可评估位点",
     "analyzableMb": "可评估区域 (Mb)",
+    "unstableSites": "不稳定位点",
+    "usedBaseline": "使用基线",
     "variantCount": "纳入变异数",
     "wildPeptide": "野生型肽段",
     "wildAffinity": "野生型预测亲和力 (nM)",
@@ -3991,6 +3993,8 @@
     "thioguanine": "硫鸟嘌呤"
   },
   "oncologyQc": {
+    "cnvSexConflict": "性别推断不一致。SRY（{reads} reads）推断为{sry}，CNV 根据 X/Y 信号推断为{cnv}。请核对样本及 X/Y 预期拷贝数。",
+    "cnvCountRule": "CNV 过滤后记录按软标签 PASS 统计，列表默认使用相同规则。切换动态指标重算后数量可能变化。",
     "pairSamples": "配对样本",
     "agreementRate": "一致率",
     "siteCount": "比较位点数",

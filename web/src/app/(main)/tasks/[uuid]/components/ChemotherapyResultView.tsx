@@ -53,6 +53,7 @@ export function ChemotherapyResultView({ taskId, summary, referenceGenome, activ
   const oncology = (key: string) => t('oncologyResults.' + key);
   const display = (input: OncologyValue | undefined) => {
     if (input == null || input === '') return '—';
+    if (typeof input === 'boolean') return t(input ? 'kinship.yes' : 'kinship.no');
     if (typeof input === 'number') return input.toLocaleString(t.locale, { maximumFractionDigits: 6 });
     return input.startsWith('oncologyResults.') || input.startsWith('chemotherapyCatalog.') ? t(input) : input;
   };

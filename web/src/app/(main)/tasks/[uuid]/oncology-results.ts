@@ -41,7 +41,7 @@ const modules = {
   biomarkers: {
     label: 'biomarkers',
     columns: ['metric', 'result', 'interpretation', 'status', 'method'],
-    optionalColumns: ['threshold', 'analyzableSites', 'analyzableMb', 'variantCount', 'confidence'],
+    optionalColumns: ['threshold', 'unstableSites', 'analyzableSites', 'usedBaseline', 'analyzableMb', 'variantCount', 'confidence'],
     filters: ['status'],
   },
   neoantigen: {
@@ -72,11 +72,12 @@ export function isOncologyResultTab(value: string | null): value is OncologyResu
 export type OncologyModuleState = 'ready' | 'pending' | 'notRun' | 'unavailable';
 export interface OncologyResultSummary {
   state: OncologyModuleState;
+  sampleSex?: string;
   total?: number;
   filteredTotal?: number;
 }
 
-export type OncologyValue = string | number | null;
+export type OncologyValue = string | number | boolean | null;
 export interface CNVInterval {
   chromosome: string;
   start: number;

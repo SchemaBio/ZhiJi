@@ -3851,6 +3851,8 @@
     "threshold": "Threshold",
     "analyzableSites": "Evaluable loci",
     "analyzableMb": "Evaluable territory (Mb)",
+    "unstableSites": "Unstable sites",
+    "usedBaseline": "Baseline used",
     "variantCount": "Included variants",
     "wildPeptide": "Wild-type peptide",
     "wildAffinity": "Predicted wild-type affinity (nM)",
@@ -3991,6 +3993,8 @@
     "thioguanine": "Thioguanine"
   },
   "oncologyQc": {
+    "cnvSexConflict": "Sex estimates differ. SRY ({reads} reads) suggests {sry}, while CNV X/Y signals suggest {cnv}. Check the sample and expected X/Y copy numbers.",
+    "cnvCountRule": "Filtered CNV counts and default lists use PASS soft tags. Recalculating with dynamic metrics may change the counts.",
     "pairSamples": "Matched samples",
     "agreementRate": "Concordance",
     "siteCount": "Loci compared",
