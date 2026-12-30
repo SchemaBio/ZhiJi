@@ -1,5 +1,9 @@
 {
   "oncologyAssessment": {
+    "actions": "變異複核",
+    "copyLocus": "複製位點",
+    "copied": "已複製",
+    "reads": "讀段證據",
     "local": "本機預評估",
     "incomplete": "證據待補充",
     "priority": "需優先複核",

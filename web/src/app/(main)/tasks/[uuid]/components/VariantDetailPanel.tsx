@@ -31,6 +31,7 @@ import { ResultNavigation, type ResultNavigationProps } from './ResultNavigation
 
 interface VariantDetailPanelProps {
   navigation?: ResultNavigationProps;
+  reviewActions?: React.ReactNode;
   taskId: string;
   table?: 'snv-indel' | 'germline' | 'hotspot';
   onNavigate?: (tab: 'snv-indel', row: string, locus: SNVResultLocus) => void;
@@ -345,7 +346,38 @@ function ACMGPointsEditor({
   );
 }
 
-export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, referenceGenome, variant, isOpen, onClose, navigation, onUpdateClassification, onSaveInterpretation, onSaveVersionedAssessment }: VariantDetailPanelProps) {
+function SomaticReads({ variant }: { variant: SNVIndel }) {
+  const t = useText();
+  const missing = t('history.notProvided071fb2');
+  const count = (value?: number) => value != null && Number.isSafeInteger(value) && value >= 0 ? value : missing;
+  const frequency = (af?: number) => {
+    if (af == null || !Number.isFinite(af) || af < 0 || af > 1) return missing;
+    if (af > 0 && af < 0.0001) return '<0.01%';
+    return new Intl.NumberFormat(t.locale, { style: 'percent', maximumFractionDigits: 2 }).format(af);
+  };
+  return (
+    <table className="w-full text-right tabular-nums" aria-label={t('oncologyAssessment.reads')}>
+      <thead><tr>
+        <th className="text-left font-medium">{t('oncologyAssessment.reads')}</th>
+        <th scope="col">VAF</th><th scope="col">ALT AD</th><th scope="col">DP</th>
+      </tr></thead>
+      <tbody>
+        {(['tumor', 'normal'] as const).map(role => {
+          const dp = variant[`${role}Dp`];
+          const alt = variant[`${role}AltAd`];
+          const check = dp === 0 || (alt != null && ((role === 'normal' && alt > 0) || (dp != null && alt > dp)));
+          return <tr key={role} className={check ? 'bg-attention-subtle text-warning-fg' : 'text-fg-default'}>
+            <th scope="row" className="text-left font-medium">{t('oncologyAssessment.' + role)}{check && ' ⚠'}</th>
+            <td>{frequency(variant[`${role}Af`])}</td>
+            <td>{count(alt)}</td><td>{count(dp)}</td>
+          </tr>;
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+export function VariantDetailPanel({ reviewActions, taskId, table = 'snv-indel', onNavigate, referenceGenome, variant, isOpen, onClose, navigation, onUpdateClassification, onSaveInterpretation, onSaveVersionedAssessment }: VariantDetailPanelProps) {
   const t = useText();
   const [section, setSection] = React.useState<InspectorSection>('overview');
   const [aiResult, setAIResult] = React.useState<AIAssistanceResult>();
@@ -401,6 +433,7 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
   }, [taskId, table, variant?.id, isOpen]);
 
   if (!isOpen || !variant) return null;
+  const somatic = oncology && table === 'snv-indel' && !variant.hotspotTargetOnly;
   const assessment = (ai: boolean) => <OncologyAssessment taskId={taskId} table={table} rowId={variant.id}
     values={{...variant, ...variant.oncologyDetails?.details, ...variant.oncologyDetails?.values}} ai={ai} />;
 
@@ -537,7 +570,11 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-default bg-canvas-subtle px-4 py-2">
           <div className="flex items-center gap-3">
             <h3 className="text-base font-medium text-fg-default">{t("tasks.variantDetails7ca440")}</h3>
-            {activeConfig ? (
+            {somatic ? (
+              <Tag variant={variant.filter === 'PASS' ? 'neutral' : 'warning'}>
+                FILTER · {variant.filter && variant.filter !== '.' ? variant.filter : t('history.notProvided071fb2')}
+              </Tag>
+            ) : activeConfig ? (
               <ClinicalSignificanceBadge value={activeClassification ?? undefined}>
                 {activeConfig.label}
               </ClinicalSignificanceBadge>
@@ -555,6 +592,7 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
         </div>
 
         {navigation && <ResultNavigation {...navigation} busy={navigation.busy || versionBusy || interpretationSaving} />}
+        {reviewActions}
         <div key={variant.id} className="yj-inspector-summary space-y-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <strong className="text-sm text-fg-default">{variant.gene || t("tasks.geneNotProvidedac7186")}</strong>
@@ -566,11 +604,11 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
               {variant.hgvsc && variant.hgvsc !== '.' && <span>{variant.hgvsc}</span>}
               <span>{displayProteinHgvs(variant)}</span>
             </div>
-            <p>{variant.automaticAcmg?.classificationBasis && variant.automaticAcmg.classificationBasis !== 'acmg_evidence'
+            {somatic ? <SomaticReads variant={variant} /> : <p>{variant.automaticAcmg?.classificationBasis && variant.automaticAcmg.classificationBasis !== 'acmg_evidence'
               ? t("tasks.quickAssessmentAwaitingManualReview573655")
-              : t("tasks.automaticAssessmentPointsce3c65", { p0: String(variant.automaticAcmg?.score ?? '—') })}</p>
+              : t("tasks.automaticAssessmentPointsce3c65", { p0: String(variant.automaticAcmg?.score ?? '—') })}</p>}
           </>}
-          {!activeConfig && !variant.hotspotTargetOnly && <p className="mt-1 text-warning-fg">{t("tasks.insufficientEvidenceForAcmgClassification822f20")}</p>}
+          {!somatic && !activeConfig && !variant.hotspotTargetOnly && <p className="mt-1 text-warning-fg">{t("tasks.insufficientEvidenceForAcmgClassification822f20")}</p>}
         </div>
 
         {variant.oncologyDetails && <div className="max-h-[25vh] shrink-0 space-y-1 overflow-y-auto border-b border-border-default px-4 py-2 text-xs">

@@ -7,7 +7,7 @@ type Profile = { fields: string; required: string; review: string };
 const cnv = 'event copies expectedCn logRatio zScore qc meanDepth';
 export const profiles: Record<OncologyTab, Profile> = {
   'snv-indel': {
-    fields: 'gene chromosome position ref alt transcript hgvsc hgvsp consequence filter tumorAf tumorDp tumorAltAd normalAf normalDp normalAltAd depth tlod pon isHotspot',
+    fields: 'gene chromosome position ref alt transcript hgvsc hgvsp consequence filter tumorAf tumorDp tumorAltAd normalAf normalDp normalAltAd tlod pon isHotspot',
     required: 'chromosome position ref alt tumorAf tumorDp filter',
     review: '核对肿瘤与对照读段、测序伪影及癌种相关证据。仅凭检出信息无法确定临床分层。',
   },

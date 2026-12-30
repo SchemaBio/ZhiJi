@@ -98,15 +98,20 @@ export function SNVIndelTab({
   const scopeRef = React.useRef(taskId); scopeRef.current = taskId;
   const [loading, setLoading] = React.useState(true);
 	const [requestError, setRequestError] = React.useState<string | null>(null);
-	const [operationError, setOperationError] = React.useState<string | null>(null);
+	const [operationError, setOperationError] = React.useState<{ id: string; message: string } | null>(null);
 	const [pendingVariants, setPendingVariants] = React.useState<Set<string>>(() => new Set());
   const [geneLists, setGeneLists] = React.useState<GeneListOption[]>([]);
   const [reviewStatus, setReviewStatus] = React.useState<Record<string, { pinned: boolean; focused: boolean }>>({});
   React.useEffect(()=>{
-    const sync=(event:Event)=>{const d=(event as CustomEvent).detail;if(d?.taskId===taskId&&d?.table===table){setReviewStatus({});if (supplemental) setReloadToken(value => value + 1);}};
+    const sync = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.taskId !== taskId || detail?.table !== table) return;
+      setReviewStatus({});
+      setReloadToken(value => value + 1);
+    };
     window.addEventListener('zhiji:result-overlays-synced',sync);
     return()=>window.removeEventListener('zhiji:result-overlays-synced',sync);
-  },[taskId, table, supplemental]);
+  },[taskId, table]);
 
   // IGV 查看器状态
   const [igvState, setIgvState] = React.useState<{
@@ -168,7 +173,7 @@ export function SNVIndelTab({
 		setOperationError(null);
 		void pinVariant(taskId, table, id, checked).then(() => { if (supplemental) setReloadToken(value => value + 1); }).catch(cause => {
 			setReviewStatus(prev => ({ ...prev, [id]: currentState }));
-			setOperationError(cause instanceof Error ? errorText(cause, t) : t("tasks.unableToSavePinStatus87ecc4"));
+			setOperationError({ id, message: cause instanceof Error ? errorText(cause, t) : t("tasks.unableToSavePinStatus87ecc4") });
 		}).finally(() => setPendingVariants(previous => {
 			const next = new Set(previous); next.delete(id); return next;
 		}));
@@ -184,7 +189,7 @@ export function SNVIndelTab({
 		setOperationError(null);
 		void focusVariant(taskId, table, id, checked).then(() => { if (supplemental) setReloadToken(value => value + 1); }).catch(cause => {
 			setReviewStatus(prev => ({ ...prev, [id]: currentState }));
-			setOperationError(cause instanceof Error ? errorText(cause, t) : t("tasks.unableToSaveFocusSelection594b1f"));
+			setOperationError({ id, message: cause instanceof Error ? errorText(cause, t) : t("tasks.unableToSaveFocusSelection594b1f") });
 		}).finally(() => setPendingVariants(previous => {
 			const next = new Set(previous); next.delete(id); return next;
 		}));
@@ -330,39 +335,35 @@ export function SNVIndelTab({
       acmgVusSubclass:active==='svcv4'?svc?.result?.vusSubclass??undefined:undefined,adjustmentVersion:saved.adjustment.version});
   },[taskId, table]);
 
+  const reviewButton = (row: SNVIndel, kind: 'focused' | 'pinned', showLabel = false) => {
+    const state = getReviewState(row);
+    const disabled = loading || pendingVariants.has(row.id) || !allowMarks;
+    return kind === 'focused' ? (
+      <FocusCheckbox showLabel={showLabel} checked={state.focused}
+        onChange={checked => handleFocusChange(row.id, checked, state)}
+        disabled={disabled || (supplemental && !permissions?.canFocus)} />
+    ) : (
+      <PinCheckbox showLabel={showLabel} checked={state.pinned}
+        reasons={row.pinReasons?.length ? row.pinReasons : row.automaticAssessment?.pending}
+        source={state.pinned !== row.pinned ? 'manual' : row.pinSource}
+        onChange={checked => handlePinChange(row.id, checked, state)}
+        disabled={disabled || (supplemental && !permissions?.canReview)} />
+    );
+  };
+
   // 列定义
   const baseColumns: Column<SNVIndel>[] = [
     {
       id: 'focused',
       header: <FocusColumnHeader />,
-      accessor: (row) => {
-        const state = getReviewState(row);
-        return (
-          <FocusCheckbox
-            checked={state.focused}
-            onChange={(checked) => handleFocusChange(row.id, checked, state)}
-					disabled={pendingVariants.has(row.id) || !allowMarks || (supplemental && !permissions?.canFocus)}
-          />
-        );
-      },
+      accessor: row => reviewButton(row, 'focused'),
       width: 60,
       align: 'center',
     },
     {
       id: 'pinned',
       header: <PinColumnHeader />,
-      accessor: (row) => {
-        const state = getReviewState(row);
-        return (
-          <PinCheckbox
-            reasons={row.pinReasons?.length?row.pinReasons:row.automaticAssessment?.pending}
-            checked={state.pinned}
-            source={reviewStatus[row.id] ? 'manual' : row.pinSource}
-            onChange={(checked) => handlePinChange(row.id, checked, state)}
-					disabled={pendingVariants.has(row.id) || !allowMarks || (supplemental && !permissions?.canReview)}
-          />
-        );
-      },
+      accessor: row => reviewButton(row, 'pinned'),
       width: 60,
       align: 'center',
     },
@@ -654,6 +655,8 @@ export function SNVIndelTab({
       setFilterState({ ...filterState, page: Math.floor(index / filterState.pageSize) + 1 });
     },
   });
+  const reviewRow = useSomaticEngine && detailPanelOpen && !selectedVariant?.hotspotTargetOnly
+    ? sortedData.find(row => row.id === selectedVariant?.id) : undefined;
   const totalPages = result ? Math.ceil(result.total / result.pageSize) : 0;
 
   return (
@@ -739,7 +742,7 @@ export function SNVIndelTab({
 
       {/* 数据表格 */}
       {missingLink && <p role="status" className="px-3 py-2 text-sm text-fg-muted">{t('resultNavigation.missing')}</p>}
-		{operationError && <div role="alert" className="mb-3 rounded-lg border border-danger-emphasis bg-danger-subtle p-3 text-sm text-danger-fg">{operationError}</div>}
+		{operationError && operationError.id !== reviewRow?.id && <div role="alert" className="mb-3 rounded-lg border border-danger-emphasis bg-danger-subtle p-3 text-sm text-danger-fg">{operationError.message}</div>}
 		{requestError && !loading ? (
 			<div className="rounded-lg border border-danger-emphasis bg-danger-subtle p-4 text-sm text-danger-fg">{requestError}</div>
 		) : loading && !result ? (
@@ -807,6 +810,15 @@ export function SNVIndelTab({
         onNavigate={onNavigate}
         referenceGenome={referenceGenome}
         variant={selectedVariant}
+        reviewActions={reviewRow && (
+          <div role="group" aria-label={t('oncologyAssessment.actions')}
+            className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border-default px-3 py-1 text-xs">
+            {reviewButton(reviewRow, 'focused', true)}
+            {reviewButton(reviewRow, 'pinned', true)}
+            <LocusActions key={reviewRow.id} row={reviewRow} genome={referenceGenome} open={handleOpenIGV} />
+            {operationError?.id === reviewRow.id && <div role="alert" className="w-full text-danger-fg">{operationError.message}</div>}
+          </div>
+        )}
         isOpen={detailPanelOpen}
         onClose={grid.returnToRow}
         navigation={grid.navigation}
@@ -816,6 +828,40 @@ export function SNVIndelTab({
       />
     </div>
   );
+}
+
+function LocusActions({ row, genome, open }: {
+  row: SNVIndel;
+  genome?: string;
+  open: (chromosome: string, position: number) => void;
+}) {
+  const t = useText();
+  const [status, setStatus] = React.useState<'copied' | 'failed'>();
+  React.useEffect(() => {
+    if (!status) return;
+    const timer = window.setTimeout(() => setStatus(undefined), 3000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+  if (!row.chromosome || /^[.—-]$/.test(row.chromosome) || !Number.isSafeInteger(row.position) || row.position <= 0) return null;
+  const locus = row.chromosome + ':' + row.position;
+  const button = 'rounded px-2 py-1 font-medium text-accent-fg hover:bg-canvas-inset';
+  async function copy() {
+    const fields = [genome, locus, row.ref + '>' + row.alt, row.gene, row.transcript, row.hgvsc, displayProteinHgvs(row)];
+    try {
+      await navigator.clipboard.writeText(fields.filter(value => value && !/^(?:[.—-]|p[.]\?)$/.test(value)).join(' '));
+      setStatus('copied');
+    } catch {
+      setStatus('failed');
+    }
+  }
+  return <>
+    <button type="button" className={button} title={locus} onClick={() => open(row.chromosome, row.position)}>IGV ↗</button>
+    {row.ref && row.alt && ![row.ref, row.alt].some(a => /^[.—-]$/.test(a)) &&
+      <button type="button" className={button} onClick={copy}>{t('oncologyAssessment.copyLocus')}</button>}
+    <span role="status" className={status === 'failed' ? 'text-danger-fg' : 'text-success-fg'}>
+      {status === 'copied' ? t('oncologyAssessment.copied') : status === 'failed' ? t('common.copyFailedCheckClipboardPermissionsa47e63') : null}
+    </span>
+  </>;
 }
 
 function somaticColumns(base: Column<SNVIndel>[], openIGV: (chr: string, position: number) => void): Column<SNVIndel>[] {
