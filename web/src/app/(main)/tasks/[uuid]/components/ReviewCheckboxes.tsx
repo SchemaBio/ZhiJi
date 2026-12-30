@@ -11,6 +11,7 @@ import { Pin, FileCheck2 } from 'lucide-react';
 import { Tooltip } from '@schema/ui-kit';
 
 interface ReviewCheckboxProps {
+  showLabel?: boolean;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
@@ -21,7 +22,7 @@ interface ReviewCheckboxProps {
 /**
  * 置顶标记。置顶和取消都会写入 Octopus 的不可变审计事件。
  */
-export function PinCheckbox({ checked, onChange, disabled, source, reasons }: ReviewCheckboxProps) {
+export function PinCheckbox({ showLabel, checked, onChange, disabled, source, reasons }: ReviewCheckboxProps) {
   const t = useText();
   reasons = reasons?.map(reason => translateUI(reason, t));
   const { hasPermission } = useBusinessPermissions();
@@ -39,7 +40,7 @@ export function PinCheckbox({ checked, onChange, disabled, source, reasons }: Re
         }}
         disabled={disabled}
         className={`
-          p-1 rounded transition-colors
+          p-1 rounded transition-colors ${showLabel ? "inline-flex items-center gap-1 hover:bg-canvas-inset" : ""}
           ${checked
             ? 'text-success-fg'
             : 'text-fg-muted hover:text-fg-default hover:bg-canvas-subtle'
@@ -51,6 +52,7 @@ export function PinCheckbox({ checked, onChange, disabled, source, reasons }: Re
         aria-pressed={checked}
       >
         <Pin className={`w-5 h-5 ${checked ? 'fill-success-subtle' : ''}`} />
+        {showLabel && t(checked ? 'tasks.pinnedd7d970' : 'tasks.pin7bcf18')}
       </button>
     </Tooltip>
   );
@@ -59,7 +61,7 @@ export function PinCheckbox({ checked, onChange, disabled, source, reasons }: Re
 /**
  * 关注标记。
  */
-export function FocusCheckbox({ checked, onChange, disabled }: ReviewCheckboxProps) {
+export function FocusCheckbox({ showLabel, checked, onChange, disabled }: ReviewCheckboxProps) {
   const t = useText();
   const { hasPermission } = useBusinessPermissions();
   const noPermission = !hasPermission('interpretation_reports.manage');
@@ -78,7 +80,7 @@ export function FocusCheckbox({ checked, onChange, disabled }: ReviewCheckboxPro
         }}
         disabled={disabled}
         className={`
-          p-1 rounded transition-colors
+          p-1 rounded transition-colors ${showLabel ? "inline-flex items-center gap-1 hover:bg-canvas-inset" : ""}
           ${checked
             ? 'text-accent-fg'
             : 'text-fg-muted hover:text-fg-default hover:bg-canvas-subtle'
@@ -90,6 +92,7 @@ export function FocusCheckbox({ checked, onChange, disabled }: ReviewCheckboxPro
         aria-pressed={checked}
       >
         <FileCheck2 className={`w-5 h-5 ${checked ? 'fill-accent-subtle' : ''}`} />
+        {showLabel && t(checked ? 'tasks.focused6fb7a5' : 'tasks.focus6c4cc0')}
       </button>
     </Tooltip>
   );

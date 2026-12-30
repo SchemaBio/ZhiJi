@@ -1,5 +1,9 @@
 {
   "oncologyAssessment": {
+    "actions": "Variant review",
+    "copyLocus": "Copy variant",
+    "copied": "Copied",
+    "reads": "Read evidence",
     "local": "Local pre-assessment",
     "incomplete": "More evidence needed",
     "priority": "Priority review",

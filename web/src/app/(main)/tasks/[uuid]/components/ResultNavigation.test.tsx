@@ -1,15 +1,17 @@
+import { InterpretationReadOnlyContext } from './InterpretationLock';
 import { ChemotherapyResultView } from './ChemotherapyResultView';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { SNVIndelTab } from './SNVIndelTab';
 import { OncologyResultView } from './OncologyResultView';
-import { getSNVIndels, getOncologyResultTable, queryOncologyParquetTable } from '../result-api';
+import { focusVariant, pinVariant, getSNVIndels, getOncologyResultTable, queryOncologyParquetTable } from '../result-api';
 import { DEFAULT_FILTER_STATE, type SNVIndel } from '../types';
 import { pageOncologyVariants } from '../oncology-variant-page';
 
 vi.mock('../result-api', async original => ({
   ...await original<typeof import('../result-api')>(),
   getSNVIndels: vi.fn(),
+  focusVariant: vi.fn(), pinVariant: vi.fn(),
   getOncologyResultTable: vi.fn(),
   queryOncologyParquetTable: vi.fn(),
   getGeneLists: vi.fn().mockResolvedValue([]),
@@ -191,4 +193,46 @@ it('links chemotherapy genes, rsIDs and assembly-specific positions without sele
   expect(screen.getAllByRole('link', {name:'DPYD'})[0].getAttribute('href')).toContain('www.ncbi.nlm.nih.gov/gene/');
   expect(screen.getByRole('button', {name:'1:97915614'})).toBeEnabled();
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('shares review controls with the table, rolls back failed saves and copies the original VCF allele', async () => {
+  const variant = { ...rows[0].variant, ref: 'GGA', alt: 'G', position: 120, variantType: 'Deletion' as const };
+  vi.mocked(getSNVIndels).mockResolvedValue({ data: [variant], total: 1, page: 1, pageSize: 20 });
+  vi.mocked(focusVariant).mockResolvedValueOnce({ focused: true });
+  vi.mocked(pinVariant).mockRejectedValueOnce(new Error('offline'));
+  const panel = (locked: boolean) => (
+    <InterpretationReadOnlyContext.Provider value={locked}>
+      <SNVIndelTab taskId="task" somatic somaticMode="tumor_only" linkedVariantId="row-0" referenceGenome="GRCh38" />
+    </InterpretationReadOnlyContext.Provider>
+  );
+  const { rerender } = render(panel(false));
+  const group = await screen.findByRole('group', {name:'变异复核'});
+  const focus = within(group).getByText('关注');
+  fireEvent.click(focus);
+  expect(focusVariant).toHaveBeenCalledWith('task', 'snv-indel', 'row-0', true);
+  await waitFor(() => expect(focus).toBeEnabled());
+  expect(selected()?.querySelector('[data-result-mark="focus"]')).toHaveAttribute('aria-pressed','true');
+  const pin = within(group).getByText('置顶');
+  fireEvent.click(pin);
+  await waitFor(() => expect(pin).toHaveAttribute('aria-pressed', 'false'));
+  expect(pinVariant).toHaveBeenCalledWith('task', 'snv-indel', 'row-0', true);
+  expect(focus).toHaveAttribute('aria-pressed', 'true');
+  expect(within(group).getByRole('alert')).toBeVisible();
+  vi.mocked(getSNVIndels).mockResolvedValue({ data: [{...variant, pinned:true}], total:1, page:1, pageSize:20 });
+  fireEvent(window, new CustomEvent('zhiji:result-overlays-synced', {detail:{taskId:'task', table:'snv-indel'}}));
+  await waitFor(() => expect(pin).toHaveAttribute('aria-pressed', 'true'));
+  expect(focus).toHaveAttribute('aria-pressed', 'false');
+  rerender(panel(true));
+  expect(focus).toBeDisabled();
+  expect(pin).toBeDisabled();
+  expect(within(group).getByText(/IGV/)).toHaveAttribute('title', '1:120');
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: {writeText} } }));
+  try {
+    fireEvent.click(within(group).getByText('复制位点'));
+    expect(await within(group).findByText('已复制')).toBeVisible();
+    expect(writeText).toHaveBeenCalledWith('GRCh38 1:120 GGA>G TEST0 NM_001000 c.1A>T p.(Lys1Arg)');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

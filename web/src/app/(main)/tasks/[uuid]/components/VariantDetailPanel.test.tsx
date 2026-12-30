@@ -368,3 +368,24 @@ it('shows a single assessment for a target-only hotspot without a variant call',
   expect(screen.getByText(/热点覆盖不足/)).toBeInTheDocument();
   expect(screen.getByText(/缺少结果批次/)).toBeInTheDocument();
 });
+
+it('keeps paired read evidence visible across tabs and replaces it on row changes', () => {
+  const panel = (row: SNVIndel) => (
+    <AssessmentContext.Provider value={{attemptId:'',version:'v1'}}>
+      <VariantDetailPanel taskId="task" isOpen onClose={vi.fn()} variant={row} />
+    </AssessmentContext.Provider>
+  );
+  const { rerender } = render(panel({...variant('A'), filter:'PASS', tumorAf:0.0118,
+    tumorAltAd:22, tumorDp:1871, normalAf:0, normalAltAd:0, normalDp:300}));
+  fireEvent.click(screen.getByRole('tab', {name:/AI/}));
+  const reads = () => within(screen.getByRole('table', { name:'读段证据' }));
+  expect(reads().getByText('1.18%')).toBeVisible();
+  expect(reads().getByText('0%')).toBeVisible();
+  expect(reads().getByText('1871')).toBeVisible();
+  rerender(panel({...variant('B'), filter:'weak_evidence', tumorAf:0.00001, tumorDp:0}));
+  expect(reads().queryByText('1871')).toBeNull();
+  expect(reads().getByText('<0.01%')).toBeVisible();
+  expect(reads().getByText('0')).toBeVisible();
+  expect(reads().queryByText('0%')).toBeNull();
+  expect(screen.getByText(/FILTER · weak_evidence/)).toBeVisible();
+});

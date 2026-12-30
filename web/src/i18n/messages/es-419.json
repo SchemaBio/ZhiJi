@@ -1,5 +1,9 @@
 {
   "oncologyAssessment": {
+    "actions": "Revisión de variante",
+    "copyLocus": "Copiar variante",
+    "copied": "Copiado",
+    "reads": "Lecturas",
     "local": "Evaluación preliminar local",
     "incomplete": "Faltan evidencias",
     "priority": "Revisión prioritaria",

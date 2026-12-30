@@ -52,3 +52,11 @@ it('uses reported MSI cutoffs only when the result is evaluable', () => {
 it('flags discordant germline annotations for review', () => {
   expect(preAssess('germline',{gnomadAF:0.1,clinvarSignificance:'Pathogenic'}).notes.join()).toContain('冲突');
 });
+
+it('uses tumor depth instead of a default generic zero for somatic coverage', () => {
+  const missing = preAssess('snv-indel', {depth:0});
+  expect(missing.missing).toContain('tumorDp');
+  expect(missing.facts).not.toHaveProperty('depth');
+  expect(preAssess('snv-indel', {depth:0, tumorDp:120}).notes.join()).not.toContain('覆盖深度为零');
+  expect(preAssess('snv-indel', {tumorDp:0}).notes.join()).toContain('覆盖深度为零');
+});

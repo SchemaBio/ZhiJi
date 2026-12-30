@@ -435,7 +435,7 @@ function mapSNV(row: BackendRow): SNVIndel {
     tumorAf: optionalAnnotationNumber(source.Tumor_AF ?? row.tumorAf) ?? proband.alleleFrequency,
     tumorAltAd: optionalAnnotationNumber(source.Tumor_Alt_AD ?? row.tumorAltAd),
     tumorRefAd: optionalAnnotationNumber(source.Tumor_Ref_AD ?? row.tumorRefAd),
-    tumorDp: optionalAnnotationNumber(source.Tumor_DP ?? row.tumorDp) ?? n(row.depth),
+    tumorDp: optionalAnnotationNumber(source.Tumor_DP ?? row.tumorDp) ?? optionalAnnotationNumber(row.depth),
     normalAf: optionalAnnotationNumber(source.Normal_AF ?? row.normalAf),
     normalAltAd: optionalAnnotationNumber(source.Normal_Alt_AD ?? row.normalAltAd),
     normalRefAd: optionalAnnotationNumber(source.Normal_Ref_AD ?? row.normalRefAd),
