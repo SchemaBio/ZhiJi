@@ -216,7 +216,7 @@ func ResolveTaskAssets(ctx context.Context, deps *octapp.CoreDeps, task *coremod
 	if err == nil || errors.Is(err, ErrWaitingData) {
 		// Reject invalid options and missing optional resources even if the
 		// corresponding reads have not arrived yet.
-		if _, validationErr := m.workflowInputs(deps.Config); validationErr != nil {
+		if _, validationErr := m.workflowInputs(deps.Config, task.UUID); validationErr != nil {
 			return m.entry, nil, validationErr
 		}
 	}

@@ -290,7 +290,7 @@
   "selfHostedDownloads": {
     "description": "Prepara un paquete de resultados para descargar o descarga por separado archivos como BAM e índices.",
     "resultZIP": "ZIP de resultados del análisis",
-    "zipDescription": "Incluye tablas Parquet importadas, datos de calidad e interpretación y archivos VCF disponibles. Los BAM y sus índices se descargan por separado.",
+    "zipDescription": "Incluye datos de calidad e interpretación, archivos VCF de SNV/InDel y fusiones con sus índices y señales de CNV (CNR) disponibles. Los BAM y sus índices se descargan por separado.",
     "downloadZIP": "Descargar ZIP de resultados",
     "prepareZIP": "Preparar ZIP de resultados",
     "individualFiles": "Descargar archivos individuales"

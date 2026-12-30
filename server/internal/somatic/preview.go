@@ -739,7 +739,7 @@ func previewRouter(store *previewStore, dataDir, corsOrigin, now string) *gin.En
 			response.ErrorNotFound(c, "task not found")
 			return nil
 		}
-		return &handler.DownloadSource{Task: c.Param("id"), Attempt: c.Param("id"), Datasets: b.Datasets, Artifacts: b.Artifacts}
+		return &handler.DownloadSource{Task: c.Param("id"), Attempt: c.Param("id"), Artifacts: b.Artifacts}
 	})
 
 	// Task Results

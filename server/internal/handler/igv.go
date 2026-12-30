@@ -62,7 +62,10 @@ func addArchivedCNR(payload map[string]any, archive, uuid, sample string) {
 			return
 		}
 	}
-	path, err := taskengine.ResolveRegularFileInsideBase(filepath.Join(archive, uuid), sample+".cnvkit.cnr")
+	path, err := taskengine.ResolveRegularFileInsideBase(filepath.Join(archive, uuid), uuid+".cnvkit.cnr")
+	if err != nil {
+		path, err = taskengine.ResolveRegularFileInsideBase(filepath.Join(archive, uuid), sample+".cnvkit.cnr")
+	}
 	if err == nil {
 		payload["tracks"] = append(tracks, map[string]any{"id": "tumor-cnr", "name": "CNVkit CNR", "type": "cnv", "format": "cnr", "filePath": path})
 	}
@@ -73,6 +76,7 @@ type igvTrack struct {
 }
 
 type igvSession struct {
+	FusionVCF                             *igvTrack // Download only, never included in the viewer tracks.
 	TaskUUID, ExecutionAttemptID, Version string
 	Reference                             struct{ ID string }
 	Tracks                                []igvTrack

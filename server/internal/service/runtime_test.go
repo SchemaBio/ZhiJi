@@ -108,3 +108,40 @@ func TestRejectCrossAttemptFiles(t *testing.T) {
 		t.Fatalf("expected out-of-attempt file rejection, got %v", err)
 	}
 }
+
+func TestRuntimeOutputPrefixes(t *testing.T) {
+	const id = "d95ce05b-8a38-4274-90c7-1298706a638a"
+	for _, prefix := range []string{id, "T1", "unrelated"} {
+		t.Run(prefix, func(t *testing.T) {
+			root := t.TempDir()
+			task := cm.Task{UUID: id, ExecutionAttemptID: "attempt", InternalID: "T1", Pipeline: "builtin-tumor-single-hg38"}
+			dir, err := runtimeDirectory(root, &task, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, data := range map[string]string{
+				"summary.json": `{"prefix":"` + prefix + `","pipeline":"Cancer_TumorOnly","status":"Success","snv_vcf":"result.vcf"}`,
+				"result.vcf":   "fixture",
+				"inputs.json":  `{"TumorOnlyCancer.prefix":"` + prefix + `"}`,
+			} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			opts, err := runtimeImportOptions(root, &task)
+			if prefix == "unrelated" {
+				if err == nil {
+					t.Fatal("accepted unrelated prefix")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if prefix == id && opts.tumorID != "T1" {
+				t.Fatal("lost sample label")
+			}
+
+		})
+	}
+}

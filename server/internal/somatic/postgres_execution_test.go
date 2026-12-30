@@ -49,7 +49,8 @@ func fixtureRunner() error {
 	}
 	workflow := "TumorOnlyCancer."
 	roles := []string{"read_1", "read_2", "bed"}
-	if input["PairCancer.normal"] == "N1" {
+	taskID := filepath.Base(filepath.Dir(dir))
+	if input["PairCancer.normal"] == taskID+".normal" {
 		workflow = "PairCancer."
 		roles = append(roles, "normal_1", "normal_2")
 	}
@@ -62,7 +63,7 @@ func fixtureRunner() error {
 			return err
 		}
 	}
-	if input[workflow+"prefix"] != "T1" {
+	if input[workflow+"prefix"] != taskID {
 		return fmt.Errorf("bad sample")
 	}
 	vcf := "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n1\t42\t.\tA\tT\t50\tPASS\t.\n"
@@ -77,7 +78,7 @@ func fixtureRunner() error {
 	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"outputs": map[string]string{"TumorOnlyCancer.summary": filepath.Join(dir, "generated.json")}}); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "generated.json"), []byte(`{"prefix":"T1","pipeline":"Cancer_TumorOnly","status":"Success","snv_vcf":"result.vcf"}`), 0600)
+	return os.WriteFile(filepath.Join(dir, "generated.json"), []byte(`{"prefix":"`+taskID+`","pipeline":"Cancer_TumorOnly","status":"Success","snv_vcf":"result.vcf"}`), 0600)
 }
 
 func testLocalExecution(t *testing.T, dsn string) {
@@ -396,7 +397,7 @@ func testLocalExecution(t *testing.T, dsn string) {
 	if failed.Status != cm.TaskStatusCompleted || failed.ResultImportStatus != cm.ResultImportStatusFailed {
 		t.Fatalf("expected import failure, got %s/%s %s", failed.Status, failed.ResultImportStatus, failed.Error)
 	}
-	manifest := `{"prefix":"T1","normal":"N1","pipeline":"Cancer_Pair","status":"Success","snv_vcf":"result.vcf"}`
+	manifest := `{"prefix":"` + pairID + `","normal":"` + pairID + `.normal","pipeline":"Cancer_Pair","status":"Success","snv_vcf":"result.vcf"}`
 	must(os.WriteFile(filepath.Join(failed.OutputDir, "summary.json"), []byte(manifest), 0600))
 	call("POST", "/tasks/"+pairID+"/results/import/retry", "{}", 200)
 	retried := waitForRun(pairID)

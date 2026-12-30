@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
-	"github.com/SchemaBio/ZhiJi/server/internal/model"
 	"image"
 	"image/png"
 	"mime/multipart"
@@ -118,14 +117,27 @@ func TestIGV(t *testing.T) {
 
 func TestDownloadPackage(t *testing.T) {
 	dir := t.TempDir()
-	data := filepath.Join(dir, "data.parquet")
+	data := filepath.Join(dir, "sample.bam")
 	if err := os.WriteFile(data, []byte("test"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	src := &DownloadSource{"task", "a", map[string]model.ResultDataset{"fusion": {FilePath: data, DataVersion: "v1"}}, map[string]map[string]interface{}{
+	src := &DownloadSource{"task", "a", map[string]map[string]interface{}{
 		"context": {"version": "v1"},
 		"igv":     {"version": "v1", "tracks": []gin.H{{"id": "tumor-bam", "filePath": data, "format": "bam"}}},
 	}}
+	taskDir := filepath.Join(dir, "task")
+	if err := os.Mkdir(taskDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"sample.sv.filtered.vcf.gz", "sample.sv.filtered.vcf.gz.tbi", "sample.cnvkit.cnr", "fusion.parquet"} {
+		if err := os.WriteFile(filepath.Join(taskDir, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	igv := src.Artifacts["igv"]
+	igv["taskUuid"] = "task"
+	igv["tracks"] = []any{map[string]any{"id": "tumor-bam", "filePath": data, "format": "bam"}}
+	addArchivedDownloads(igv, dir, "task", "sample")
 	r := gin.New()
 	RegisterDownloads(r.Group("/tasks"), dir, func(*gin.Context) *DownloadSource { return src })
 	fetch := func(method, path string, status int) []byte {
@@ -138,20 +150,58 @@ func TestDownloadPackage(t *testing.T) {
 		return rec.Body.Bytes()
 	}
 	cat := string(fetch("POST", "/prepare", 200))
-	if strings.Contains(cat, "filePath") || !strings.Contains(cat, "ready") {
+	if strings.Contains(cat, "filePath") || strings.Contains(cat, ".parquet") || !strings.Contains(cat, "ready") || !strings.Contains(cat, "task-task-results.zip") {
 		t.Fatal(cat)
 	}
 	fetch("GET", "/files/fusion?attempt=old&version=v1", 409)
+	fetch("GET", "/files/fusion?attempt=a&version=v1", 404)
+	for _, id := range []string{"fusion-vcf", "fusion-vcf-index", "tumor-cnr"} {
+		fetch("GET", "/files/"+id+"?attempt=a&version=v1", 200)
+	}
 	fetch("GET", "/files/unknown?attempt=a&version=v1", 404)
 	raw := fetch("GET", "/files/zip?attempt=a&version=v1", 200)
 	archive, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(archive.File) != 2 || archive.File[0].Name != "context.json" || archive.File[1].Name != "fusion.parquet" {
+	if len(archive.File) != 4 || archive.File[0].Name != "context.json" || archive.File[1].Name != "sample.sv.filtered.vcf.gz" || archive.File[2].Name != "sample.sv.filtered.vcf.gz.tbi" || archive.File[3].Name != "sample.cnvkit.cnr" {
 		t.Fatal("unexpected package contents")
 	}
 	if err := buildPackage(t.Context(), filepath.Join(dir, "bad.zip"), []downloadFile{{Name: "bad", Size: 4, path: data, hash: "wrong"}}); err == nil {
 		t.Fatal("accepted modified dataset")
+	}
+}
+
+func TestOriginalDownloadNames(t *testing.T) {
+	dir := t.TempDir()
+	for _, prefix := range []string{"202411", "d95ce05b-8a38-4274-90c7-1298706a638a"} {
+		tracks := []gin.H{}
+		want := map[string]string{}
+		for _, spec := range []struct{ id, suffix, index string }{{"tumor-bam", ".markdup.bam", ".bai"}, {"normal-bam", ".normal.markdup.bam", ".bai"}, {"snv-vcf", ".filtered.vcf.gz", ".tbi"}} {
+			name := prefix + spec.suffix
+			path := filepath.Join(dir, name)
+			for _, file := range []string{path, path + spec.index} {
+				if err := os.WriteFile(file, []byte("data"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tracks = append(tracks, gin.H{"id": spec.id, "filePath": path, "indexPath": path + spec.index})
+			want[spec.id] = name
+			want[spec.id+"-index"] = name + spec.index
+		}
+		src := DownloadSource{Artifacts: map[string]map[string]any{"context": {"version": "v1"}, "igv": {"version": "v1", "tracks": tracks}}}
+		files, _ := src.files()
+		for _, file := range files {
+			if file.ID == "context" {
+				continue
+			}
+			if file.Name != want[file.ID] {
+				t.Fatalf("unexpected download %s: %s", file.ID, file.Name)
+			}
+			delete(want, file.ID)
+		}
+		if len(want) != 0 {
+			t.Fatal(want)
+		}
 	}
 }

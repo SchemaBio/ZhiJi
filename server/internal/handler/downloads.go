@@ -17,17 +17,16 @@ import (
 	"time"
 
 	"github.com/SchemaBio/Octopus/pkg/response"
+	"github.com/SchemaBio/Octopus/pkg/taskengine"
 	"github.com/SchemaBio/ZhiJi/server/internal/model"
 	"github.com/SchemaBio/ZhiJi/server/internal/service"
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 )
 
-// Only imported datasets, selected result JSON, and registered tracks are
+// Only selected result JSON and registered source files are
 // eligible. Never enumerate workflow directories or export the IGV manifest.
 type DownloadSource struct {
 	Task, Attempt string
-	Datasets      map[string]model.ResultDataset
 	Artifacts     map[string]map[string]interface{}
 }
 
@@ -36,16 +35,11 @@ func (h *ResultHandler) LoadDownloads(c *gin.Context) *DownloadSource {
 	if task == nil {
 		return nil
 	}
-	s := &DownloadSource{task.UUID, taskAttemptID(task), map[string]model.ResultDataset{}, map[string]map[string]interface{}{}}
+	s := &DownloadSource{task.UUID, taskAttemptID(task), map[string]map[string]interface{}{}}
 	var artifacts []model.ResultArtifact
-	var datasets []model.ResultDataset
-	lookup := db.Where("task_uuid = ? AND execution_attempt_id = ?", s.Task, s.Attempt)
-	if lookup.Session(&gorm.Session{}).Find(&artifacts).Error != nil || lookup.Find(&datasets).Error != nil {
+	if db.Where("task_uuid = ? AND execution_attempt_id = ?", s.Task, s.Attempt).Find(&artifacts).Error != nil {
 		response.ErrorInternal(c, "download catalog unavailable")
 		return nil
-	}
-	for _, ds := range datasets {
-		s.Datasets[ds.TableKey] = ds
 	}
 	for _, art := range artifacts {
 		var data map[string]interface{}
@@ -55,8 +49,31 @@ func (h *ResultHandler) LoadDownloads(c *gin.Context) *DownloadSource {
 		}
 		s.Artifacts[art.Kind] = data
 	}
+	addArchivedDownloads(s.Artifacts["igv"], h.deps.Config.Task.ArchiveDir, task.UUID, task.InternalID)
 	filterBAM(s.Artifacts["igv"], service.BAMDeadline(task, h.deps.Config.Storage.BAMRetentionDays), time.Now())
 	return s
+}
+
+// Older imports did not register SV files. Only allow known names in this task's archive.
+func addArchivedDownloads(payload map[string]any, archive, uuid, sample string) {
+	addArchivedCNR(payload, archive, uuid, sample)
+	if archive == "" || uuid == "" || payload["taskUuid"] != uuid || payload["fusionVCF"] != nil {
+		return
+	}
+	dir := filepath.Join(archive, uuid)
+	for _, prefix := range []string{uuid, sample} {
+		if prefix == "" || filepath.Base(prefix) != prefix {
+			continue
+		}
+		name := prefix + ".sv.filtered.vcf.gz"
+		path, err := taskengine.ResolveRegularFileInsideBase(dir, name)
+		if err != nil {
+			continue
+		}
+		index, _ := taskengine.ResolveRegularFileInsideBase(dir, name+".tbi")
+		payload["fusionVCF"] = map[string]string{"filePath": path, "indexPath": index}
+		return
+	}
 }
 
 type downloadFile struct {
@@ -87,11 +104,6 @@ func (s *DownloadSource) files() ([]downloadFile, []string) {
 		}
 		files = append(files, f)
 	}
-	for _, name := range []string{"snv-indel", "cnv-gene", "cnv-exon", "cnv-chrom", "fusion"} {
-		if ds, ok := s.Datasets[name]; ok && ds.DataVersion == version {
-			add(downloadFile{ID: name, Name: name + ".parquet", path: ds.FilePath, hash: ds.ObjectSHA256})
-		}
-	}
 	for _, kind := range []string{"context", "biomarkers", "chemotherapy", "hotspot", "germline"} {
 		if obj := s.Artifacts[kind]; obj != nil && (kind == "context" || obj["datasetVersion"] == version) {
 			data, _ := json.Marshal(obj)
@@ -101,21 +113,24 @@ func (s *DownloadSource) files() ([]downloadFile, []string) {
 	var igv igvSession
 	raw, _ := json.Marshal(s.Artifacts["igv"])
 	if json.Unmarshal(raw, &igv) == nil && igv.Version == version {
+		if igv.FusionVCF != nil {
+			igv.Tracks = append(igv.Tracks, igvTrack{ID: "fusion-vcf", Format: "vcf", FilePath: igv.FusionVCF.FilePath, IndexPath: igv.FusionVCF.IndexPath})
+		}
 		for _, t := range igv.Tracks {
 			switch t.ID {
-			case "tumor-bam", "normal-bam", "snv-vcf":
+			case "tumor-bam", "normal-bam", "snv-vcf", "fusion-vcf", "tumor-cnr":
 			default:
 				continue
 			}
 			for i, path := range []string{t.FilePath, t.IndexPath} {
-				if path == "" {
+				if path == "" || strings.EqualFold(filepath.Ext(path), ".parquet") {
 					continue
 				}
 				id := t.ID
 				if i == 1 {
 					id += "-index"
 				}
-				add(downloadFile{ID: id, Name: id + "-" + filepath.Base(path), path: path, individualOnly: t.ID != "snv-vcf" || !strings.EqualFold(t.Format, "vcf")})
+				add(downloadFile{ID: id, Name: filepath.Base(path), path: path, individualOnly: t.ID == "tumor-bam" || t.ID == "normal-bam"})
 			}
 		}
 	}
@@ -135,7 +150,7 @@ func RegisterDownloads(tasks *gin.RouterGroup, archive string, load func(*gin.Co
 			return
 		}
 		files, missing := src.files()
-		key := sha256.Sum256([]byte(src.Task + "/" + src.Attempt + "/" + version))
+		key := sha256.Sum256([]byte("vcf-cnr-v3/" + src.Task + "/" + src.Attempt + "/" + version))
 		path := filepath.Join(archive, "result-packages", fmt.Sprintf("%x.zip", key))
 		c.Header("Cache-Control", "private, no-store")
 		if c.Request.Method == "POST" && !regular(path) {
@@ -146,7 +161,7 @@ func RegisterDownloads(tasks *gin.RouterGroup, archive string, load func(*gin.Co
 		}
 		catalog := gin.H{"bam_expires_at": src.Artifacts["igv"]["bamExpiresAt"], "attempt_id": src.Attempt, "version": version, "zip_status": "idle", "files": files, "bams": []downloadFile{}, "missing": missing}
 		if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() {
-			item := downloadFile{ID: "zip", Name: "somatic-results.zip", path: path, Size: st.Size()}
+			item := downloadFile{ID: "zip", Name: "task-" + src.Task + "-results.zip", path: path, Size: st.Size()}
 			catalog["zip_status"] = "ready"
 			catalog["zip"] = item
 			files = append(files, item)

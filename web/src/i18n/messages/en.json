@@ -290,7 +290,7 @@
   "selfHostedDownloads": {
     "description": "Prepare a result package to download, or download archived files such as BAMs and indexes individually.",
     "resultZIP": "Analysis results ZIP",
-    "zipDescription": "Includes imported Parquet tables, QC and interpretation data, and available VCF files. BAM files and their indexes are separate downloads.",
+    "zipDescription": "Includes QC and interpretation data, available SNV/InDel and fusion VCF files with their indexes, and CNV signals (CNR). BAM files and their indexes are separate downloads.",
     "downloadZIP": "Download results ZIP",
     "prepareZIP": "Prepare results ZIP",
     "individualFiles": "Download individual archived files"

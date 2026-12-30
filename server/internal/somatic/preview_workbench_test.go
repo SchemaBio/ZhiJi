@@ -78,5 +78,5 @@ func TestPreviewWorkbench(t *testing.T) {
 	if !strings.Contains(call("GET", syncURL, "", 200), `"focused":false`) {
 		t.Fatal("withdrawal missing")
 	}
-	call("POST", task+"/downloads/prepare", "", 500) // intentional dataset hash mismatch
+	call("POST", task+"/downloads/prepare", "", 200) // internal Parquet files are not exported
 }

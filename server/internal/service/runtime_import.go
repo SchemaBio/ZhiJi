@@ -49,7 +49,7 @@ func SingleCNVReference(archive, uuid, sample string) string {
 		Prefix    string  `json:"TumorOnlyCancer.prefix"`
 		Reference *string `json:"TumorOnlyCancer.cnvkit_reference"`
 	}
-	if _, err := readRuntimeJSON(filepath.Join(archive, uuid), "inputs.json", &inputs); err != nil || inputs.Prefix != sample {
+	if _, err := readRuntimeJSON(filepath.Join(archive, uuid), "inputs.json", &inputs); err != nil || (inputs.Prefix != sample && inputs.Prefix != uuid) {
 		return "unknown"
 	}
 	if inputs.Reference != nil && strings.TrimSpace(*inputs.Reference) != "" {
@@ -108,7 +108,7 @@ func runtimeImportOptions(base string, task *coremodel.Task) (ImportOptions, err
 	if err != nil {
 		return opts, errors.New("invalid or unavailable workflow summary")
 	}
-	if manifest.Status != "Success" || manifest.Prefix == "" || manifest.Prefix != task.InternalID {
+	if manifest.Status != "Success" || manifest.Prefix == "" || (manifest.Prefix != task.UUID && manifest.Prefix != task.InternalID) {
 		return opts, errors.New("workflow summary status or sample mismatch")
 	}
 	if (entry.Template == "tumor_single" && manifest.Pipeline != "Cancer_TumorOnly") || (entry.Template == "tumor_paired" && manifest.Pipeline != "Cancer_Pair") {
@@ -163,7 +163,19 @@ func runtimeImportOptions(base string, task *coremodel.Task) (ImportOptions, err
 	if err := os.WriteFile(normalized, data, 0600); err != nil {
 		return opts, err
 	}
-	return ImportOptions{Automated: true, TaskUUID: task.UUID, AttemptID: task.ExecutionAttemptID, Assembly: entry.ReferenceGenome, SummaryPath: normalized, OutputDir: out}, nil
+	opts = ImportOptions{Automated: true, TaskUUID: task.UUID, AttemptID: task.ExecutionAttemptID, Assembly: entry.ReferenceGenome, SummaryPath: normalized, OutputDir: out}
+	if manifest.Prefix == task.UUID {
+		opts.tumorID = task.InternalID
+		if entry.Template == "tumor_paired" {
+			var labels struct {
+				Normal string `json:"normal_sample_internal_id"`
+			}
+			if json.Unmarshal([]byte(task.InputJSON), &labels) == nil {
+				opts.normalID = labels.Normal
+			}
+		}
+	}
+	return opts, nil
 }
 
 func (r *Runtime) importResults(ctx context.Context, task *coremodel.Task) {

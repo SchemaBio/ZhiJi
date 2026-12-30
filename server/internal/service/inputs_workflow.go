@@ -148,15 +148,15 @@ func resolveInputReference(cfg *octconfig.Config, genome string, useHG19 bool) (
 	return ref, nil
 }
 
-func (m taskMatches) workflowInputs(cfg *octconfig.Config) (map[string]any, error) {
+func (m taskMatches) workflowInputs(cfg *octconfig.Config, taskUUID string) (map[string]any, error) {
 	profile, err := workflowRuntimeConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
 	prefix := m.entry.Workflow + "."
-	values := map[string]any{prefix + "prefix": m.tumor.InternalID, prefix + "runtime_config": profile}
+	values := map[string]any{prefix + "prefix": taskUUID, prefix + "runtime_config": profile}
 	if m.entry.Template == "tumor_paired" {
-		values[prefix+"normal"] = m.normal.InternalID
+		values[prefix+"normal"] = taskUUID + ".normal"
 	}
 	useHG19 := m.entry.Template != "vcf2anno"
 	if m.entry.Template == "vcf2anno" {
@@ -211,7 +211,7 @@ func ResolveTaskInputs(ctx context.Context, deps *octapp.CoreDeps, task *coremod
 	if err != nil {
 		return m.entry, nil, err
 	}
-	values, err := m.workflowInputs(deps.Config)
+	values, err := m.workflowInputs(deps.Config, task.UUID)
 	if err != nil {
 		return m.entry, nil, err
 	}

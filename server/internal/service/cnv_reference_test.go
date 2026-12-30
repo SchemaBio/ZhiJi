@@ -13,6 +13,7 @@ func TestSingleCNVReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	for input, want := range map[string]string{
+		`{"TumorOnlyCancer.prefix":"task"}`:                                           "flat",
 		`{"TumorOnlyCancer.prefix":"A"}`:                                              "flat",
 		`{"TumorOnlyCancer.prefix":"A","TumorOnlyCancer.cnvkit_reference":"ref.cnn"}`: "external",
 		`{"TumorOnlyCancer.prefix":"B"}`:                                              "unknown",

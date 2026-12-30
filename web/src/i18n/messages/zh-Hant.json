@@ -290,7 +290,7 @@
   "selfHostedDownloads": {
     "description": "準備結果套件後下載，BAM 與索引等封存檔案也可單獨下載。",
     "resultZIP": "分析結果 ZIP",
-    "zipDescription": "包含已匯入的 Parquet 結果、品管及解讀資料和可用的 VCF。BAM 和索引可單獨下載。",
+    "zipDescription": "包含品管及解讀資料、可用的 SNV/InDel 和融合 VCF 及其索引、CNV 原始訊號檔（CNR）。BAM 及其索引可單獨下載。",
     "downloadZIP": "下載結果 ZIP",
     "prepareZIP": "準備結果 ZIP",
     "individualFiles": "單獨下載封存檔案"

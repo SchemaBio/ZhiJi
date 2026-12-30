@@ -199,6 +199,8 @@ type ImportOptions struct {
 	GencodeBedPath string
 	Assembly       string
 	AttemptID      string
+
+	tumorID, normalID string
 }
 
 // ImportReport summarizes an executed import.
@@ -486,8 +488,18 @@ func importSummary(ctx context.Context, db *gorm.DB, opts ImportOptions) (*Impor
 	}
 
 	// 8. QC, Concordance, Contamination, Fingerprint & ResultContext
+	// Match VCF columns using the workflow names above, but label results with the original sample IDs.
+	if opts.tumorID != "" {
+		manifest.Prefix = opts.tumorID
+	}
+	if opts.normalID != "" {
+		manifest.Normal = opts.normalID
+	}
 	qcMembers, pairConc, members := buildQCSummaries(&manifest, isPaired)
 	igvMeta := buildIGVSession(&manifest, taskUUID, attemptID, dataVersion, assembly)
+	if manifest.SVVCF != "" {
+		igvMeta["fusionVCF"] = map[string]string{"filePath": ResolveHostPath(manifest.SVVCF), "indexPath": ResolveHostPath(manifest.SVVCFIdx)}
+	}
 	artifacts["igv"] = igvMeta
 
 	parquetTables := make([]string, 0, len(datasets))
@@ -675,7 +687,7 @@ func persistImportedResults(
 			"progress":             100,
 			"finished_at":          now,
 		}
-		if manifest != nil && manifest.Prefix != "" {
+		if manifest != nil && manifest.Prefix != "" && manifest.Prefix != taskUUID {
 			updates["internal_id"] = manifest.Prefix
 		}
 		return tx.Model(&coremodel.Task{}).Where("id = ? OR uuid = ?", taskUUID, taskUUID).Updates(updates).Error
