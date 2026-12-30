@@ -858,6 +858,19 @@
     --yj-focused-row-hover: #c2daff;
     --yj-focused-row-selected: #adc9f7;
   }
+  .variant-results-table::-webkit-scrollbar {
+    height: 12px;
+  }
+  .variant-results-table::-webkit-scrollbar-track:horizontal {
+    background-color: var(--color-canvas-subtle);
+  }
+  .variant-results-table::-webkit-scrollbar-thumb:horizontal {
+    background-color: var(--color-fg-muted);
+  }
+  .variant-results-table::-webkit-scrollbar-thumb:horizontal:hover,
+  .variant-results-table::-webkit-scrollbar-thumb:horizontal:active {
+    background-color: var(--color-accent-emphasis);
+  }
   .dark .variant-results-table,
   [data-theme='dark'] .variant-results-table {
     --yj-pinned-row-bg: #29291f;

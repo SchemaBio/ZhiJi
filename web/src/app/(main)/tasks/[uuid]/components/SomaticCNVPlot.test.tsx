@@ -5,6 +5,10 @@ import { api } from '@/lib/api';
 import { getOncologyResultTable, getSomaticCNVTrack, queryOncologyParquetTable } from '../result-api';
 import { cnvExtent, cnvInterval, cnvSignal, measurement } from '../utils/somatic-cnv';
 import { OncologyResultView } from './OncologyResultView';
+import { loadCNR } from '../utils/cnv-signal';
+vi.mock('../utils/cnv-signal', async importOriginal => ({
+  ...await importOriginal<typeof import('../utils/cnv-signal')>(), loadCNR: vi.fn(),
+}));
 import { SomaticCNVPlot } from './SomaticCNVPlot';
 
 vi.mock('@/lib/parquet-browser', () => ({ queryBrowserParquet: vi.fn(), retainBrowserTable: () => () => {} }));
@@ -100,27 +104,40 @@ it('opens from the results grid, switches metrics and closes only the plot with 
   expect(document.querySelector('tr[aria-selected="true"]')).toHaveAttribute('data-row-id', 'gene');
 });
 
-it('switches the reference track to real exon runs and ignores a late segment response', async () => {
-  let finish!: (value: BrowserPage) => void;
-  query.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
-    .mockResolvedValueOnce(page([{ id: 'ex', annotationValues: {
-      Chromosome: 'X', Start: 1050000, End: 1080000, Exon_Range: '3-5', Log2_Mean: -1.3, Delta_Vs_Gene_Log2: -0.5,
-    } }]));
+it('plots one point per covered exon in transcript order and switches back to segments', async () => {
+  const bin = { chromosome: 'X', start: 1000100, end: 1000200, gene: 'ABC|NM_TEST|ENST|2|-', log2: 1, weight: 1 };
+  vi.mocked(loadCNR).mockResolvedValueOnce([
+    bin, { ...bin, start: 1000200, end: 1000300, log2: -1 },
+    { ...bin, start: 1050000, end: 1050100, gene: 'ABC|NM_TEST|ENST|1|-' },
+    { ...bin, gene: 'ABC|NM_OTHER|ENST|3|-' },
+  ]);
+  query.mockResolvedValueOnce(page([{ id: 'seg', annotationValues: segment }]));
   render(<SomaticCNVPlot taskId="task" tab="cnv-gene" parquetTables={['cnv-chrom', 'cnv-exon']}
     row={{ ...selected, cnvSource: source }} expanded onExpand={vi.fn()} />);
-  fireEvent.change(screen.getByLabelText('对照数据'), { target: { value: 'cnv-exon' } });
-  expect(await screen.findByText('3-5')).toBeVisible();
-  expect(query.mock.calls[0][3]?.aborted).toBe(true);
-  finish(page([{ id: 'late', annotationValues: segment }]));
-  expect(screen.queryByText('low_probes')).not.toBeInTheDocument();
+  const svg = await screen.findByRole('img', { name: /chrX · CN/ });
+  expect([...svg.querySelectorAll('circle')].map(p => p.getAttribute('aria-label'))).toEqual(['Exon 1 · 4.000', 'Exon 2 · 2.000']);
+  expect(screen.queryByLabelText('两侧范围')).toBeNull();
+  fireEvent.change(screen.getByLabelText('对照数据'), { target: { value: 'cnv-chrom' } });
+  expect(await screen.findByText('low_probes')).toBeVisible();
 });
 
 it('keeps the selected signal when the comparison fails and supports a retry', async () => {
   query.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(page([]));
-  render(<SomaticCNVPlot taskId="task" tab="cnv-gene" parquetTables={['cnv-chrom']}
+  render(<SomaticCNVPlot taskId="task" tab="cnv-chrom" parquetTables={['cnv-chrom']}
     row={{ ...selected, cnvSource: source }} expanded={false} onExpand={vi.fn()} />);
   expect(await screen.findByText(/周边数据加载失败/)).toBeVisible();
   expect(screen.getByRole('img')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(await screen.findByText(/仅显示当前记录，暂无其他区间数据/)).toBeVisible();
+});
+
+it('shows the recorded reference only for tumor-only CNV results', async () => {
+  vi.mocked(api.get).mockResolvedValue({ rows: [selected] });
+  const props = {taskId: 'task', tab: 'cnv-gene', summary: { state: 'ready' }, activeRow: null, onNavigate: vi.fn()} as const;
+  const view = render(<OncologyResultView {...props} tabs={[]} somaticMode="tumor_only" cnvReference="flat" />);
+  expect(await screen.findByText(/Flat Reference/)).toBeVisible();
+  view.rerender(<OncologyResultView {...props} tabs={[]} somaticMode="tumor_only" cnvReference="external" />);
+  expect(screen.getByText(/预先构建的 CNVkit/)).toBeVisible();
+  view.rerender(<OncologyResultView {...props} tabs={[]} somaticMode="pair" cnvReference="flat" />);
+  expect(screen.queryByText(/Flat Reference/)).toBeNull();
 });

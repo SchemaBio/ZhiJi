@@ -19,6 +19,7 @@ import (
 
 	octconfig "github.com/SchemaBio/Octopus/pkg/config"
 	"github.com/SchemaBio/Octopus/pkg/response"
+	"github.com/SchemaBio/Octopus/pkg/taskengine"
 	"github.com/SchemaBio/ZhiJi/server/internal/model"
 	"github.com/SchemaBio/ZhiJi/server/internal/service"
 	"github.com/gin-gonic/gin"
@@ -44,9 +45,27 @@ func (h *ResultHandler) RegisterIGV(results *gin.RouterGroup) {
 			response.ErrorInternal(c, "cannot load IGV session")
 			return nil
 		}
+		addArchivedCNR(payload, h.deps.Config.Task.ArchiveDir, task.UUID, task.InternalID)
 		filterBAM(payload, service.BAMDeadline(task, h.deps.Config.Storage.BAMRetentionDays), time.Now())
 		return payload
 	})
+}
+
+// Older imports only registered BAM and VCF. Restrict the fallback to this task's archived sample.
+func addArchivedCNR(payload map[string]any, archive, uuid, sample string) {
+	tracks, ok := payload["tracks"].([]any)
+	if !ok || archive == "" || uuid == "" || sample == "" || filepath.Base(sample) != sample || payload["taskUuid"] != uuid {
+		return
+	}
+	for _, item := range tracks {
+		if track, ok := item.(map[string]any); ok && track["format"] == "cnr" {
+			return
+		}
+	}
+	path, err := taskengine.ResolveRegularFileInsideBase(filepath.Join(archive, uuid), sample+".cnvkit.cnr")
+	if err == nil {
+		payload["tracks"] = append(tracks, map[string]any{"id": "tumor-cnr", "name": "CNVkit CNR", "type": "cnv", "format": "cnr", "filePath": path})
+	}
 }
 
 type igvTrack struct {

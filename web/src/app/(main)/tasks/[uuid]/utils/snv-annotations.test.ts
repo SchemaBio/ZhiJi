@@ -1,9 +1,17 @@
-import { displayAllele } from './snv-annotations';
+import { displayAllele, displayProteinHgvs } from './snv-annotations';
 import { describe, expect, it, vi } from 'vitest';
 import { clinvarReviewStars, formatPopulationFrequency, formatPredictionLabel, optionalAnnotationNumber, sourceAnnotation } from './snv-annotations';
 import { getSNVIndels } from '../result-api';
 import { DEFAULT_FILTER_STATE } from '../types';
 import { queryBrowserParquet } from '@/lib/parquet-browser';
+
+it('shows p.? for unknown protein changes while preserving reported HGVS', () => {
+  for (const hgvsp of ['', '.', '-', '—', 'NA', 'N/A', '?', 'p.?', 'unknown']) {
+    expect(displayProteinHgvs({ hgvsp })).toBe('p.?');
+  }
+  expect(displayProteinHgvs({ hgvsp: '-', annotationValues: { HGVS_p: 'p.=' } })).toBe('p.=');
+  expect(displayProteinHgvs({ hgvsp: 'p.Arg806ThrfsTer14' })).toBe('p.Arg806ThrfsTer14');
+});
 
 vi.mock('@/lib/parquet-browser',()=>({queryBrowserParquet:vi.fn(),exportBrowserParquet:vi.fn(),updateBrowserOverlay:vi.fn()}));
 

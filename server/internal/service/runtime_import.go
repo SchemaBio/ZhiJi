@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/SchemaBio/Octopus/pkg/coremodel"
@@ -37,6 +38,24 @@ func readRuntimeJSON(dir, path string, out any) (string, error) {
 		return "", errors.New("workflow metadata exceeds 4 MiB")
 	}
 	return path, json.Unmarshal(raw, out)
+}
+
+// Archived inputs preserve the reference choice for tasks imported before this field existed.
+func SingleCNVReference(archive, uuid, sample string) string {
+	if archive == "" || uuid == "" || sample == "" {
+		return "unknown"
+	}
+	var inputs struct {
+		Prefix    string  `json:"TumorOnlyCancer.prefix"`
+		Reference *string `json:"TumorOnlyCancer.cnvkit_reference"`
+	}
+	if _, err := readRuntimeJSON(filepath.Join(archive, uuid), "inputs.json", &inputs); err != nil || inputs.Prefix != sample {
+		return "unknown"
+	}
+	if inputs.Reference != nil && strings.TrimSpace(*inputs.Reference) != "" {
+		return "external"
+	}
+	return "flat"
 }
 
 func summaryPath(dir, name string) (string, error) {

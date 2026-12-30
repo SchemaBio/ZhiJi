@@ -1,4 +1,5 @@
 'use client';
+import { renderTranscript } from './RefSeqLink';
 import { snvSampleColumns } from './SNVSampleColumns';
 
 import { useBusinessPermissions } from '@/components/providers/BusinessPermissionProvider';
@@ -28,7 +29,7 @@ import { getSNVIndels, getOncologyResultTable, ACMG_CONFIG, getGeneLists, focusV
 import { IGVViewer, PositionLink } from './IGVViewer';
 import { useResultNavigation } from './ResultNavigation';
 import { VariantDetailPanel } from './VariantDetailPanel';
-import { displayAllele, formatPopulationFrequency, sourceAnnotation, transcriptLocation } from '../utils/snv-annotations';
+import { displayAllele, displayProteinHgvs, formatPopulationFrequency, sourceAnnotation, transcriptLocation } from '../utils/snv-annotations';
 import { PinCheckbox, FocusCheckbox, PinColumnHeader, FocusColumnHeader } from './ReviewCheckboxes';
 import { ClinVarBadge } from './ClinVarBadge';
 import { ClinicalSignificanceBadge } from './ClinicalSignificanceBadge';
@@ -623,7 +624,7 @@ export function SNVIndelTab({
     {
       id: 'hgvsp',
       header: 'HGVSp',
-      accessor: row => <span className="block w-[110px] max-w-full whitespace-normal break-all text-center">{row.hgvsp}</span>,
+      accessor: row => <span className="block w-[110px] max-w-full whitespace-normal break-all text-center">{displayProteinHgvs(row)}</span>,
       width: 110,
       align: 'center',
     },
@@ -839,7 +840,7 @@ function somaticColumns(base: Column<SNVIndel>[], openIGV: (chr: string, positio
     column('gene', 'Gene', 96),
     { ...column('variantType', 'Type', 100), accessor: row => row.variantType
       ? <VariantTypeBadge value={row.variantType}>{row.variantType}</VariantTypeBadge> : '—' },
-    { ...column('transcript', 'Transcript', 144), accessor: row => row.transcript || '—' },
+    { ...column('transcript', 'Transcript', 144), accessor: row => renderTranscript(row.transcript) || '—' },
     column('hgvsc', 'cHGVS', 126), column('hgvsp', 'pHGVS', 136),
     byId.get('tumorAf')!, byId.get('consequence')!,
     { ...column('transcriptLocation', 'Affected Exon', 126), accessor: row => transcriptLocation(row).exonRank },

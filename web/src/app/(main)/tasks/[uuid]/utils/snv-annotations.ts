@@ -1,6 +1,14 @@
 import type { SNVIndel } from '../types';
 import { chineseText, type TextTranslator } from '@/i18n/text';
 
+export function displayProteinHgvs(variant: Pick<SNVIndel, 'hgvsp' | 'annotationValues'>): string {
+  for (const raw of [variant.hgvsp, variant.annotationValues?.HGVS_p]) {
+    const value = raw?.trim();
+    if (value && !/^(?:[.?#—–-]+|n\/?a|unknown|null|未提供|未知|p\.\(\?\)|p\.\?)$/i.test(value)) return value;
+  }
+  return 'p.?';
+}
+
 export function formatPredictionLabel(value?: string): string | undefined {
   return value?.replace(/(^|[&|;,])(\s*)([a-z])/g, (_, separator, space, letter) => separator + space + letter.toUpperCase());
 }

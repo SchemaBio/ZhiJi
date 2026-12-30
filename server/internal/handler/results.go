@@ -154,6 +154,10 @@ func (h *ResultHandler) GetContext(c *gin.Context) {
 		return
 	}
 
+	if payload["mode"] == "tumor_single" {
+		payload["cnvReference"] = service.SingleCNVReference(h.deps.Config.Task.ArchiveDir, task.UUID, task.InternalID)
+	}
+
 	// Overlay live focused/reviewed counts from result_row_adjustments
 	var adjs []model.ResultRowAdjustment
 	if db.Where("task_uuid = ? AND execution_attempt_id = ?", task.UUID, attemptID).Find(&adjs).Error == nil {

@@ -3963,13 +3963,17 @@
     "consequence3": "3′ 变异后果"
   },
   "cnvPlot": {
+    "flat": "本次单样本分析使用 CNVkit 平坦基线（Flat Reference），未使用正常样本构建基线。",
+    "external": "本次单样本分析使用预先构建的 CNVkit 基线。",
+    "unknown": "本次单样本分析的 CNV 基线来源未记录。",
+    "noExons": "未找到匹配的逐外显子信号。",
     "gain": "增益 / 扩增",
     "loss": "缺失",
     "title": "CNV 信号图",
     "expand": "放大查看",
     "track": "对照数据",
     "segments": "染色体分段",
-    "exons": "同基因外显子区间",
+    "exons": "逐外显子信号",
     "flank": "两侧范围",
     "selected": "当前区间",
     "expected": "预期 CN",

@@ -3963,13 +3963,17 @@
     "consequence3": "3′ 變異後果"
   },
   "cnvPlot": {
+    "flat": "本次單樣本分析使用 CNVkit 平坦基線（Flat Reference），由參考基因組及靶區、非靶區間生成，未使用正常樣本建立基線。",
+    "external": "本次單樣本分析使用預先建立的 CNVkit 基線。",
+    "unknown": "本次單樣本分析的 CNV 基線來源未記錄。",
+    "noExons": "未找到相符的逐外顯子訊號。",
     "gain": "增益 / 擴增",
     "loss": "缺失",
     "title": "CNV 訊號圖",
     "expand": "放大檢視",
     "track": "對照資料",
     "segments": "染色體分段",
-    "exons": "同基因外顯子區間",
+    "exons": "逐外顯子訊號",
     "flank": "兩側範圍",
     "selected": "目前區間",
     "expected": "預期 CN",

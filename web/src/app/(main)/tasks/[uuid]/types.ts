@@ -126,6 +126,7 @@ export interface QCPairConcordance {
 }
 
 export interface ResultContext {
+  cnvReference?: 'flat' | 'external' | 'unknown';
   mode?: 'tumor_paired' | 'tumor_single' | string;
   qcPairConcordance?: QCPairConcordance;
   oncology?: Partial<Record<OncologyResultTab, OncologyResultSummary>>;

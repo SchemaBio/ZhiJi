@@ -8,6 +8,7 @@ import { retainBrowserTable } from '@/lib/parquet-browser';
 import { getSomaticCNVTrack } from '../result-api';
 import { oncologyColumnValue, type OncologyCNVSegment, type OncologyResultRow } from '../oncology-results';
 import { cnvExtent, cnvSignal, measurement, numeric, type CNVMetric, type CNVTrack } from '../utils/somatic-cnv';
+import { exonSignals, loadCNR } from '../utils/cnv-signal';
 import { CNVPlotWindow } from './CNVPlotWindow';
 import { SomaticCNVChart, signalKind } from './SomaticCNVChart';
 
@@ -34,10 +35,11 @@ function SignalView({ taskId, tab, row, parquetTables, selected, expanded, onExp
   const transcript = String(oncologyColumnValue(row, 'transcript') ?? '');
   const { chromosome, start, end } = selected;
   const source = row.cnvSource;
-  const hasExons = !!source && tab !== 'cnv-chrom' && !!gene && gene !== '—' && parquetTables?.includes('cnv-exon');
+  const hasExons = !!source && tab !== 'cnv-chrom' && !!gene && gene !== '—';
   const hasSegments = !!source && parquetTables?.includes('cnv-chrom');
-  const [track, setTrack] = useState<CNVTrack>(hasExons && (tab === 'cnv-exon' || !hasSegments) ? 'cnv-exon' : 'cnv-chrom');
-  const [metric, setMetric] = useState<CNVMetric>(numeric(selected.logRatio) ? 'logRatio' : 'copies');
+  const [track, setTrack] = useState<CNVTrack>(hasExons ? 'cnv-exon' : 'cnv-chrom');
+  const exonMode = track === 'cnv-exon';
+  const [metric, setMetric] = useState<CNVMetric>(!hasExons && numeric(selected.logRatio) ? 'logRatio' : 'copies');
   const [flank, setFlank] = useState(tab === 'cnv-chrom' ? 5_000_000 : 100_000);
   const [remote, setRemote] = useState<OncologyCNVSegment[]>();
   const [failed, setFailed] = useState(false);
@@ -47,20 +49,31 @@ function SignalView({ taskId, tab, row, parquetTables, selected, expanded, onExp
   useEffect(() => {
     if (!source || !load) return;
     const controller = new AbortController();
-    const release = retainBrowserTable(taskId, track);
+    const release = exonMode ? undefined : retainBrowserTable(taskId, track);
     setRemote(undefined);
     setFailed(false);
-    getSomaticCNVTrack(taskId, track, { chromosome, start, end }, source, gene, transcript, controller.signal)
+    const request = exonMode
+      ? loadCNR(taskId, source.attemptId, controller.signal).then(bins => {
+          const groups = exonSignals(bins, gene, chromosome);
+          const rows = transcript && !['.', '—', '-'].includes(transcript)
+            ? groups.get(transcript) : groups.size === 1 ? [...groups.values()][0] : undefined;
+          return (rows ?? []).map(p => ({
+            id: p.exon, chromosome, start: p.start, end: p.end, exonRange: 'Exon ' + p.exon,
+            logRatio: p.log2, copies: p.cn,
+          }));
+        })
+      : getSomaticCNVTrack(taskId, track, { chromosome, start, end }, source, gene, transcript, controller.signal);
+    request
       .then(points => { if (!controller.signal.aborted) setRemote(points); })
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
-    return () => { controller.abort(); release(); };
-  }, [taskId, track, load, chromosome, start, end, source, gene, transcript, retry]);
+    return () => { controller.abort(); release?.(); };
+  }, [taskId, track, exonMode, load, chromosome, start, end, source, gene, transcript, retry]);
 
   const context = load ? remote ?? [] : row.cnvSegments ?? [];
   const extent = cnvExtent(selected, flank, context);
-  const points = extent.visible.filter(p => !(track === tab && p.id === row.id));
+  const points = exonMode ? context : extent.visible.filter(p => !(track === tab && p.id === row.id));
   const current = active ?? selected;
-  const colors = new Set([selected, ...points].map(point => signalKind(point.event)));
+  const colors = new Set((exonMode ? points : [selected, ...points]).map(point => signalKind(point.event)));
   const label = (key: string) => t('cnvPlot.' + key);
   const format = (value: number | null | undefined) => numeric(value) ? value.toLocaleString(t.locale, { maximumFractionDigits: 4 }) : '—';
   const text = (value?: string) => value?.startsWith('oncologyResults.') ? t(value) : value;
@@ -84,23 +97,23 @@ function SignalView({ taskId, tab, row, parquetTables, selected, expanded, onExp
           <option value="cnv-chrom">{label('segments')}</option>
           <option value="cnv-exon">{label('exons')}</option>
         </select>}
-        <select aria-label={label('flank')} value={flank}
+        {!exonMode && <select aria-label={label('flank')} value={flank}
           className="rounded border border-border-default bg-canvas-default px-1 py-1 text-xs"
           onChange={e => { setFlank(Number(e.target.value)); inspect(undefined); }}>
           <option value={100_000}>±100 kb</option>
           <option value={1_000_000}>±1 Mb</option>
           <option value={5_000_000}>±5 Mb</option>
-        </select>
+        </select>}
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fg-muted">
-        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-3 rounded-sm bg-accent-emphasis opacity-25" />{label('selected')}</span>
+        {exonMode ? <span>{label('exons')} · {transcript} · {points.length}</span> : <span className="inline-flex items-center gap-1"><span className="h-2.5 w-3 rounded-sm bg-accent-emphasis opacity-25" />{label('selected')}</span>}
         {colors.has('gain') && <span className="inline-flex items-center gap-1"><span className="h-0.5 w-3 bg-danger-fg" />{label('gain')}</span>}
         {colors.has('loss') && <span className="inline-flex items-center gap-1"><span className="h-0.5 w-3 bg-accent-fg" />{label('loss')}</span>}
         {numeric(reference) && <span className="inline-flex items-center gap-1"><span className="w-4 border-t border-dashed border-current" />
           {metric === 'logRatio' ? 'Log₂ = 0' : label('expected') + ' ' + format(reference)}</span>}
       </div>
-      <SomaticCNVChart selected={selected} points={points} start={extent.start} end={extent.end}
-        metric={metric} large={large && !narrow} active={active} inspect={inspect} />
+      {(!exonMode || points.length > 0) && <SomaticCNVChart exonMode={exonMode} selected={selected} points={points} start={extent.start} end={extent.end}
+        metric={metric} large={large && !narrow} active={active} inspect={inspect} />}
       <div className="space-y-1 rounded-md bg-canvas-subtle px-2.5 py-2 tabular-nums">
         <div className="flex flex-wrap items-center justify-between gap-1">
           <span className="font-medium text-fg-default">{locus(current)}</span>
@@ -119,8 +132,8 @@ function SignalView({ taskId, tab, row, parquetTables, selected, expanded, onExp
       {failed ? <p role="status" className="text-warning-fg">{label('failed')}{' '}
         <button type="button" className="text-accent-fg hover:underline" onClick={() => setRetry(v => v + 1)}>{t('oncologyResults.retry')}</button>
       </p> : load && !remote ? <p role="status">{t('oncologyResults.loading')}</p> :
-        <p className="text-fg-muted">{points.length ? t('cnvPlot.context', {
-          count: String(points.length), type: label(track === 'cnv-exon' ? 'exons' : 'segments'),
+        exonMode ? (points.length ? null : <p role="status" className="text-fg-muted">{label('noExons')}</p>) : <p className="text-fg-muted">{points.length ? t('cnvPlot.context', {
+          count: String(points.length), type: label('segments'),
         }) : label('single')}</p>}
       {large && points.length > 0 && <div className="max-h-48 overflow-auto rounded-md border border-border-default">
         <table className="w-full whitespace-nowrap text-left text-xs tabular-nums">

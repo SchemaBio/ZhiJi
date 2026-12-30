@@ -1,4 +1,5 @@
 'use client';
+import { renderTranscript } from './RefSeqLink';
 import { readSNVSample } from '@/lib/snv-sample-metrics';
 import { formatSampleVaf, sampleZygosityLabel } from './SNVSampleColumns';
 import { errorText } from '@/i18n/errors';
@@ -20,7 +21,7 @@ import { Tag } from '@/components/shared/Tag';
 import type { SNVResultLocus } from '../oncology-results';
 import type { SNVIndel, ACMGEvidenceEntry, ACMGClassification } from '../types';
 import { ACMG_CONFIG } from '../result-api';
-import { clinvarReviewStars, formatPopulationFrequency, formatPredictionLabel, sourceAnnotation, transcriptLocation } from '../utils/snv-annotations';
+import { clinvarReviewStars, displayProteinHgvs, formatPopulationFrequency, formatPredictionLabel, sourceAnnotation, transcriptLocation } from '../utils/snv-annotations';
 import { getResultRowAdjustmentHistory, type ResultRowAdjustmentEvent } from '../result-api';
 import { AIAssistanceAction, AIResultCard } from '@/components/shared/AIAssistanceAction';
 import type { AIAssistanceResult } from '@/lib/ai-assistance';
@@ -74,9 +75,9 @@ function InfoItem({ label, value, link }: { label: string; value?: React.ReactNo
   );
 }
 
-function AnnotationField({ label, value }: { label: string; value?: string }) {
+function AnnotationField({ label, value }: { label: string; value?: React.ReactNode }) {
   const t = useText();
-  return <div><dt className="text-xs text-fg-muted">{label}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-fg-default">{value && !['.', '-'].includes(value) ? value : t("history.notProvided071fb2")}</dd></div>;
+  return <div><dt className="text-xs text-fg-muted">{label}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-fg-default">{value && value !== '.' && value !== '-' ? value : t("history.notProvided071fb2")}</dd></div>;
 }
 
 // 分组标题组件
@@ -563,7 +564,7 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
           {!variant.hotspotTargetOnly && <>
             <div className="flex flex-wrap gap-x-2 font-mono text-fg-default">
               {variant.hgvsc && variant.hgvsc !== '.' && <span>{variant.hgvsc}</span>}
-              {variant.hgvsp && variant.hgvsp !== '.' && <span>{variant.hgvsp}</span>}
+              <span>{displayProteinHgvs(variant)}</span>
             </div>
             <p>{variant.automaticAcmg?.classificationBasis && variant.automaticAcmg.classificationBasis !== 'acmg_evidence'
               ? t("tasks.quickAssessmentAwaitingManualReview573655")
@@ -616,14 +617,14 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
             <section aria-labelledby="transcript-heading">
               <h4 id="transcript-heading" className="yj-annotation-heading">{t("tasks.transcriptAndHgvsee0106")}</h4>
               <dl className="yj-annotation-fields">
-                <AnnotationField label={t("tasks.transcriptIdd6daab")} value={annotation('Transcript', variant.transcript)} />
+                <AnnotationField label={t("tasks.transcriptIdd6daab")} value={renderTranscript(annotation('Transcript', variant.transcript))} />
                 <AnnotationField label={t("tasks.exonNumber43bc13")} value={transcriptInfo.exonNumber} />
                 <AnnotationField label={t("tasks.intronNumber44f9c7")} value={transcriptInfo.intronNumber} />
                 <AnnotationField label={t("tasks.totalExons0e3eaf")} value={transcriptInfo.exonTotal ? `${transcriptInfo.exonTotal}${transcriptInfo.exonTotalDerived ? t("tasks.inferredFromIntronCount67556c") : ''}` : undefined} />
                 <AnnotationField label={t("tasks.totalIntrons1db3b5")} value={transcriptInfo.intronTotal ? `${transcriptInfo.intronTotal}${transcriptInfo.intronTotalDerived ? t("tasks.inferredFromExonCount252265") : ''}` : undefined} />
                 <AnnotationField label={t("tasks.originalPositionAnnotationae0a50")} value={transcriptInfo.location} />
                 <AnnotationField label="HGVSc" value={annotation('HGVS_c', variant.hgvsc)} />
-                <AnnotationField label="HGVSp" value={annotation('HGVS_p', variant.hgvsp)} />
+                <AnnotationField label="HGVSp" value={displayProteinHgvs(variant)} />
                 <AnnotationField label={t("history.variantConsequence95666e")} value={variant.consequence} />
               </dl>
             </section>

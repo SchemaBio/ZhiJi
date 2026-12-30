@@ -305,6 +305,7 @@ export default function AnalysisDetailPage() {
     if (oncologyTabs?.some(tab => tab.id === activeTab) && isOncologyResultTab(activeTab)) {
       return <OncologyResultView key={uuid + ':' + activeTab} clearActiveRow={clearActiveRow} taskId={uuid} tab={activeTab}
         summary={resultContext?.oncology?.[activeTab] ?? (resultContext?.parquet?.tables.includes(activeTab) ? { state: 'ready', total: resultContext?.types?.[activeTab]?.total, filteredTotal: resultContext?.types?.[activeTab]?.filteredTotal } : resultContext?.state === 'importing' ? { state: 'pending' } : undefined)}
+        cnvReference={resultContext?.cnvReference}
         somaticMode={isPairedOncologyTask(task, resultContext) ? 'pair' : 'tumor_only'}
         parquetTables={resultContext?.parquet?.tables}
         activeRow={activeRow} referenceGenome={resultContext?.reference.declaredId} permissions={resultContext?.permissions} tabs={oncologyTabs} onNavigate={handleTabChange} />;

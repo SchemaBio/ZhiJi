@@ -168,6 +168,7 @@ it('orders somatic reporting fields before evidence and retains the source allel
   render(<SNVIndelTab taskId="task" somatic somaticMode="tumor_only" />);
   await screen.findByText('11/15');
   const headers = screen.getAllByRole('columnheader').map(cell => cell.textContent?.trim());
+  expect(screen.getAllByRole('link', { name: 'NM_001000' })[0]).toHaveAttribute('href', 'https://www.ncbi.nlm.nih.gov/nuccore/NM_001000');
   expect(headers.slice(2, 16)).toEqual(['Chr','Start','End','Ref','Alt','Gene','Type','Transcript','cHGVS','pHGVS','Tumor AF','Consequence','Affected Exon','Intron']);
   expect(screen.getByText('11/15').closest('td')?.nextElementSibling).toHaveTextContent('—');
   expect(screen.getByText('9/14').closest('td')?.previousElementSibling).toHaveTextContent('—');

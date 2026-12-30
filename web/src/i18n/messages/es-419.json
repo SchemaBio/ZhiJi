@@ -3963,13 +3963,17 @@
     "consequence3": "Consecuencia 3′"
   },
   "cnvPlot": {
+    "flat": "Este análisis de tumor sin muestra normal utilizó una referencia plana de CNVkit generada con el genoma de referencia y los intervalos dentro y fuera de las regiones objetivo, sin muestras normales.",
+    "external": "Este análisis de tumor sin muestra normal utilizó una referencia de CNVkit preconstruida.",
+    "unknown": "No se registró el origen de la referencia de CNV para este análisis de tumor sin muestra normal.",
+    "noExons": "No hay señales por exón coincidentes.",
     "gain": "Ganancia / amplificación",
     "loss": "Pérdida",
     "title": "Perfil de CNV",
     "expand": "Ampliar",
     "track": "Datos de comparación",
     "segments": "Segmentos cromosómicos",
-    "exons": "Intervalos de exones del gen",
+    "exons": "Señales por exón",
     "flank": "Región flanqueante",
     "selected": "Intervalo seleccionado",
     "expected": "CN esperado",

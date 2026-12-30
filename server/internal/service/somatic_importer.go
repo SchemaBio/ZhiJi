@@ -2162,6 +2162,9 @@ func parseDuplicateRate(text string) (float64, bool) {
 
 func buildIGVSession(m *SummaryManifest, taskUUID, attemptID, dataVersion, assembly string) map[string]interface{} {
 	tracks := make([]map[string]interface{}, 0, 4)
+	if m.CNVRaw != "" {
+		tracks = append(tracks, map[string]any{"id": "tumor-cnr", "name": "CNVkit CNR", "type": "cnv", "format": "cnr", "filePath": ResolveHostPath(m.CNVRaw)})
+	}
 	if m.TumorBAM != "" {
 		tracks = append(tracks, map[string]interface{}{
 			"id":         "tumor-bam",

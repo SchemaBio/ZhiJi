@@ -217,7 +217,7 @@ describe('same-screen interpretation', () => {
     render(<VariantDetailPanel taskId="task" variant={{ ...variant('A'), annotationValues: { Location: 'Exon 2/20' } }} isOpen onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('tab', { name: '注释' }));
     const section = screen.getByRole('heading', { name: '转录本与 HGVS' }).closest('section')!;
-    await waitFor(() => expect(within(section).getByText('NM_001000')).toBeVisible());
+    await waitFor(() => expect(within(section).getByRole('link', { name: 'NM_001000' })).toHaveAttribute('href', 'https://www.ncbi.nlm.nih.gov/nuccore/NM_001000'));
     expect(within(section).getByText('20')).toBeVisible();
     expect(within(section).getByText('19（按外显子总数推算）')).toBeVisible();
     expect(within(section).getByText('c.1A>G')).toBeVisible();

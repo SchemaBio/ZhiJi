@@ -3963,13 +3963,17 @@
     "consequence3": "3′ Consequence"
   },
   "cnvPlot": {
+    "flat": "This tumor-only analysis used a CNVkit flat reference built from the reference genome and target and antitarget intervals, without normal samples.",
+    "external": "This tumor-only analysis used a prebuilt CNVkit reference.",
+    "unknown": "The CNV reference source for this tumor-only analysis was not recorded.",
+    "noExons": "No matching per-exon signals.",
     "gain": "Gain / amplification",
     "loss": "Loss",
     "title": "CNV profile",
     "expand": "Expand",
     "track": "Comparison track",
     "segments": "Chromosome segments",
-    "exons": "Exon intervals in this gene",
+    "exons": "Per-exon signals",
     "flank": "Flanking region",
     "selected": "Selected interval",
     "expected": "Expected CN",

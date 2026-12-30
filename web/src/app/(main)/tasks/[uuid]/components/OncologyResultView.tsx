@@ -45,6 +45,7 @@ type Props = {
   referenceGenome?: string;
   tab: OncologyResultTab;
   summary?: OncologyResultSummary;
+  cnvReference?: ResultContext['cnvReference'];
   somaticMode?: SomaticAnalysisMode;
   parquetTables?: string[];
   activeRow: string | null;
@@ -108,6 +109,7 @@ export function OncologyResultView({
   referenceGenome,
   tab,
   summary,
+  cnvReference = 'unknown',
   somaticMode = 'pair',
   parquetTables,
   activeRow,
@@ -758,6 +760,9 @@ export function OncologyResultView({
             )}
           </div>
         </>
+      )}
+      {cnv && somaticMode === 'tumor_only' && state === 'ready' && (
+        <p className="shrink-0 pt-2 text-xs text-fg-muted">{t('cnvPlot.' + cnvReference)}</p>
       )}
     </section>
   );

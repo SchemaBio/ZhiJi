@@ -80,8 +80,8 @@ export function exonSignals(bins:CNRBin[],gene:string,chromosome:string):Map<str
       // aggregate the entire exon by bin span, so weight units never mix.
       const weighted=members.every(bin=>bin.weight!==null);
       let sum=0,weights=0;
-      for(const bin of members){const weight=weighted?bin.weight!:bin.end-bin.start;sum+=bin.log2*weight;weights+=weight;}
-      const log2=sum/weights,cn=2*Math.pow(2,log2);
+      for(const bin of members){const weight=weighted?bin.weight!:bin.end-bin.start;sum+=Math.max(-6,bin.log2)*weight;weights+=weight;}
+      const log2=sum/weights,cn=(normalizeContig(chromosome)==='Y'?1:2)*Math.pow(2,Math.min(log2,20));
       if(Number.isFinite(cn))rows.push({exon,start:Math.min(...members.map(b=>b.start)),end:Math.max(...members.map(b=>b.end)),log2,cn,bins:members.length});
     }
     rows.sort((a,b)=>a.exon.localeCompare(b.exon,undefined,{numeric:true}));
