@@ -28,7 +28,7 @@ import { getSNVIndels, getOncologyResultTable, ACMG_CONFIG, getGeneLists, focusV
 import { IGVViewer, PositionLink } from './IGVViewer';
 import { useResultNavigation } from './ResultNavigation';
 import { VariantDetailPanel } from './VariantDetailPanel';
-import { formatPopulationFrequency, sourceAnnotation, transcriptLocation } from '../utils/snv-annotations';
+import { displayAllele, formatPopulationFrequency, sourceAnnotation, transcriptLocation } from '../utils/snv-annotations';
 import { PinCheckbox, FocusCheckbox, PinColumnHeader, FocusColumnHeader } from './ReviewCheckboxes';
 import { ClinVarBadge } from './ClinVarBadge';
 import { ClinicalSignificanceBadge } from './ClinicalSignificanceBadge';
@@ -330,7 +330,7 @@ export function SNVIndelTab({
   },[taskId, table]);
 
   // 列定义
-  const columns: Column<SNVIndel>[] = [
+  const baseColumns: Column<SNVIndel>[] = [
     {
       id: 'focused',
       header: <FocusColumnHeader />,
@@ -425,7 +425,6 @@ export function SNVIndelTab({
                 <Tag variant={isPass ? 'success' : 'neutral'}>
                   {isPass ? 'PASS' : tags[0] + (tags.length > 1 ? ` +${tags.length - 1}` : '')}
                 </Tag>
-                {row.isHotspot && <Tag variant="warning">Hotspot</Tag>}
               </span>
             </HoverHint>
           );
@@ -435,20 +434,36 @@ export function SNVIndelTab({
         sortable: true,
       },
       {
+        id: 'isHotspot',
+        header: 'HotSpot',
+        accessor: (row: SNVIndel) => row.isHotspot ? <Tag variant="warning">HotSpot</Tag> : '—',
+        width: 90,
+        align: 'center' as const,
+      },
+      {
         id: 'tumorAf',
-        header: 'Tumor AF / AD / DP',
+        header: 'Tumor AF',
         accessor: (row: SNVIndel) => {
           const af = row.tumorAf ?? row.alleleFrequency;
-          const afText = af !== undefined && Number.isFinite(af) ? `${(af * 100).toFixed(2)}%` : '—';
-          const adText = row.tumorAltAd !== undefined && row.tumorDp !== undefined ? `${row.tumorAltAd}/${row.tumorDp}` : (Number.isFinite(row.depth) ? `${row.depth}X` : '—');
-          return (
-            <div className="flex flex-col items-center font-mono text-xs tabular-nums">
-              <span className="font-semibold text-accent-fg">{afText}</span>
-              <span className="text-[11px] text-fg-muted">{adText}</span>
-            </div>
-          );
+          return af !== undefined && Number.isFinite(af) ? <span className="font-mono font-semibold text-accent-fg">{(af * 100).toFixed(2)}%</span> : '—';
         },
-        width: 135,
+        width: 100,
+        align: 'center' as const,
+        sortable: true,
+      },
+      {
+        id: 'tumorAltAd',
+        header: 'Tumor AD',
+        accessor: (row: SNVIndel) => row.tumorAltAd ?? '—',
+        width: 96,
+        align: 'center' as const,
+        sortable: true,
+      },
+      {
+        id: 'tumorDp',
+        header: 'Tumor DP',
+        accessor: (row: SNVIndel) => row.tumorDp ?? (Number.isFinite(row.depth) ? row.depth : '—'),
+        width: 96,
         align: 'center' as const,
         sortable: true,
       },
@@ -613,6 +628,8 @@ export function SNVIndelTab({
       align: 'center',
     },
   ];
+
+  const columns = useSomaticEngine ? somaticColumns(baseColumns, handleOpenIGV) : baseColumns;
 
   // 筛选或换页后，详情只展示当前结果中可见的记录。
   React.useEffect(() => {
@@ -798,4 +815,38 @@ export function SNVIndelTab({
       />
     </div>
   );
+}
+
+function somaticColumns(base: Column<SNVIndel>[], openIGV: (chr: string, position: number) => void): Column<SNVIndel>[] {
+  const byId = new Map(base.map(column => [column.id, column]));
+  const column = (id: string, header: string, width: number): Column<SNVIndel> =>
+    ({ ...byId.get(id)!, header, width });
+  const allele = (key: 'ref' | 'alt', header: string): Column<SNVIndel> => ({
+    id: 'display-' + key, header, width: 74, align: 'center',
+    accessor: row => <span className="block max-w-[92px] whitespace-normal break-all font-mono">{displayAllele(row)[key]}</span>,
+  });
+  const main: Column<SNVIndel>[] = [
+    byId.get('focused')!, byId.get('pinned')!,
+    { id: 'chromosome', header: 'Chr', width: 62, align: 'center', accessor: row => row.chromosome?.replace(/^chr/i, '') || '—' },
+    { id: 'display-start', header: 'Start', width: 105, align: 'center', accessor: row => {
+      const { start } = displayAllele(row);
+      return start && row.chromosome
+        ? <PositionLink chromosome={row.chromosome} position={row.position} label={String(start)} onClick={openIGV} />
+        : '—';
+    } },
+    { id: 'display-end', header: 'End', width: 105, align: 'center', accessor: row => displayAllele(row).end ?? '—' },
+    allele('ref', 'Ref'), allele('alt', 'Alt'),
+    column('gene', 'Gene', 96),
+    { ...column('variantType', 'Type', 100), accessor: row => row.variantType
+      ? <VariantTypeBadge value={row.variantType}>{row.variantType}</VariantTypeBadge> : '—' },
+    { ...column('transcript', 'Transcript', 144), accessor: row => row.transcript || '—' },
+    column('hgvsc', 'cHGVS', 126), column('hgvsp', 'pHGVS', 136),
+    byId.get('tumorAf')!, byId.get('consequence')!,
+    { ...column('transcriptLocation', 'Affected Exon', 126), accessor: row => transcriptLocation(row).exonRank },
+    { id: 'intron', header: 'Intron', width: 90, align: 'center', accessor: row => transcriptLocation(row).intronRank },
+    byId.get('tumorAltAd')!, byId.get('tumorDp')!, byId.get('filter')!, byId.get('isHotspot')!,
+  ];
+  const used = new Set(main.map(c => c.id));
+  const extra = base.filter(c => !used.has(c.id) && c.id !== 'position' && c.id !== 'change');
+  return [...main, ...extra];
 }

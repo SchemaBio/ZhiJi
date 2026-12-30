@@ -9,7 +9,7 @@ import { ArrowRight, X } from 'lucide-react';
 import { InspectorTabs, WorkspaceInspector, type InspectorSection } from '@/components/shared/WorkspaceInspector';
 import { useText } from '@/i18n/useText';
 import { getMessages } from '@/i18n/messages';
-import { oncologyColumnValue, oncologyResultModules, oncologyReviewTables, type OncologyCNVSegment, type OncologyResultRow, type OncologyResultTab } from '../oncology-results';
+import { formatFusionVaf, oncologyColumnValue, oncologyResultModules, oncologyReviewTables, type OncologyCNVSegment, type OncologyResultRow, type OncologyResultTab } from '../oncology-results';
 import { ResultChangeHistory } from './ResultChangeHistory';
 
 type Related = NonNullable<OncologyResultRow['related']>[number];
@@ -84,7 +84,7 @@ const layouts: Partial<Record<OncologyResultTab, DetailLayout>> = {
   },
 };
 
-const breakpointFields = ['gene5', 'gene3', 'exon5', 'exon3', 'breakpoint5', 'breakpoint3', 'strand5', 'strand3', 'transcript5', 'transcript3'];
+const breakpointFields = ['gene5', 'gene3', 'exon5', 'exon3', 'intron5', 'intron3', 'imprecise', 'breakpoint5', 'breakpoint3', 'strand5', 'strand3', 'transcript5', 'transcript3'];
 const peptideFields = ['peptide', 'wildPeptide', 'affinity', 'wildAffinity', 'rank', 'wildRank'];
 
 function chromosomeGroups(segments: OncologyCNVSegment[] = []) {
@@ -139,6 +139,7 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
   };
   const value = (key: string) => {
     const raw = oncologyColumnValue(row, key);
+    if (tab === 'fusion' && key === 'af' && raw != null) return formatFusionVaf(raw);
     return tab === 'chemotherapy' && key === 'sampleSource' && typeof raw === 'string'
       ? chemotherapySource(raw, t) : raw;
   };
@@ -229,7 +230,7 @@ export function OncologyResultInspector({ taskId, tab, row, referenceGenome, rel
             {(['5', '3'] as const).map(side => <div key={side} className="min-w-0 rounded-lg border border-border-default px-2.5 py-2">
               <p className="text-xs text-fg-muted">{side}′ {value('cytoband' + side) ? `· ${render(value('cytoband' + side))}` : ''}</p>
               <p className="break-words font-semibold text-accent-fg">{render(value('gene' + side))}</p>
-              {renderFields(['exon', 'breakpoint', 'transcript', 'strand', 'consequence'].map(key => key + side).filter(visible))}
+              {renderFields(['transcript', 'breakpoint', 'region', 'expectedExon', 'strand', 'consequence'].map(key => key + side).filter(visible))}
             </div>)}
           </div>
         </section>}

@@ -1,13 +1,15 @@
+import { ChemotherapyResultView } from './ChemotherapyResultView';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { SNVIndelTab } from './SNVIndelTab';
 import { OncologyResultView } from './OncologyResultView';
-import { getOncologyResultTable, queryOncologyParquetTable } from '../result-api';
+import { getSNVIndels, getOncologyResultTable, queryOncologyParquetTable } from '../result-api';
 import { DEFAULT_FILTER_STATE, type SNVIndel } from '../types';
 import { pageOncologyVariants } from '../oncology-variant-page';
 
 vi.mock('../result-api', async original => ({
   ...await original<typeof import('../result-api')>(),
+  getSNVIndels: vi.fn(),
   getOncologyResultTable: vi.fn(),
   queryOncologyParquetTable: vi.fn(),
   getGeneLists: vi.fn().mockResolvedValue([]),
@@ -129,11 +131,63 @@ it('shows the MSI score, interpretation, site counts and threshold together', as
   expect(await screen.findByRole('button', { name: /6.35%.*MSS.*31 \/ 488.*≥20% MSI-H.*否/ })).toBeInTheDocument();
 });
 
+it('hides deletions and duplications and links both fusion breakpoints', async () => {
+  vi.mocked(getOncologyResultTable).mockResolvedValueOnce({ rows: ['Deletion', 'Duplication', 'Inversion'].map((eventType, i) => ({
+    id: String(i), details: { role5: '5p', role3: '3p', transcript5: 'NM_001198679.3', transcript3: 'NM_001754.5', intron5: '2/11', exon3: '6/9' },
+    values: { eventType, af: 0.9149, fusionName: 'pair-' + i, breakpoint5: '8:93029591', breakpoint3: '21:36231770' },
+  })) });
+  render(<OncologyResultView {...props} tab="fusion" activeRow={null} />);
+  await screen.findByRole('button', { name: 'pair-2' });
+  expect(screen.getByText('91.49%')).toBeVisible();
+  for (const text of ['NM_001198679.3','Intron 2/11','≈ 2/12','NM_001754.5','Exon 6/9','6/9']) {
+    expect(screen.getByText(text)).toBeVisible();
+  }
+  expect(screen.queryByText(/pair-[01]/)).toBeNull();
+  for (const name of ['8:93029591', '21:36231770']) {
+    expect(screen.getByRole('button', { name })).toBeEnabled();
+  }
+});
+
 it('shows hotspot FILTER and tumor support in the list', async () => {
   vi.mocked(getOncologyResultTable).mockResolvedValueOnce({ rows: [{
-    ...rows[0], variant: { ...rows[0].variant, filter: 'strand_bias', tumorAltAd: 22, tumorDp: 1871 },
+    ...rows[0], variant: { ...rows[0].variant, filter: 'strand_bias', isHotspot: true, tumorAltAd: 22, tumorDp: 1871 },
   }] });
   render(<SNVIndelTab taskId="task" table="hotspot" />);
-  expect(await screen.findByText('strand_bias')).toBeInTheDocument();
-  expect(screen.getByText('22/1871')).toBeInTheDocument();
+  const filter = await screen.findByText('strand_bias');
+  expect(filter.closest('td')).not.toHaveTextContent('HotSpot');
+  expect(filter.closest('td')?.nextElementSibling).toHaveTextContent('HotSpot');
+  expect(screen.getByText('22').closest('td')?.nextElementSibling).toHaveTextContent('1871');
+});
+
+it('orders somatic reporting fields before evidence and retains the source allele', async () => {
+  const variant = { ...rows[0].variant, ref: 'GGA', alt: 'G', position: 120, variantType: 'Deletion' as const };
+  vi.mocked(getSNVIndels).mockResolvedValue({ data: [
+    { ...variant, annotationValues: { Exon: '11/15' } },
+    { ...rows[1].variant, intron: '9/14' },
+  ], total: 2, page: 1, pageSize: 20 });
+  render(<SNVIndelTab taskId="task" somatic somaticMode="tumor_only" />);
+  await screen.findByText('11/15');
+  const headers = screen.getAllByRole('columnheader').map(cell => cell.textContent?.trim());
+  expect(headers.slice(2, 16)).toEqual(['Chr','Start','End','Ref','Alt','Gene','Type','Transcript','cHGVS','pHGVS','Tumor AF','Consequence','Affected Exon','Intron']);
+  expect(screen.getByText('11/15').closest('td')?.nextElementSibling).toHaveTextContent('—');
+  expect(screen.getByText('9/14').closest('td')?.previousElementSibling).toHaveTextContent('—');
+  expect(headers).not.toContain('VCF POS');
+  expect(headers).not.toContain('VCF Ref > Alt');
+  expect(screen.getByText('11/15').closest('tr')?.textContent).toContain('121122GA-');
+  fireEvent.click(screen.getByText('11/15'));
+  const panel = await screen.findByRole('dialog');
+  expect(panel).toHaveTextContent('VCF POS 1:120');
+  expect(panel).toHaveTextContent('VCF Ref > Alt GGA>G');
+});
+
+it('links chemotherapy genes, rsIDs and assembly-specific positions without selecting a row', async () => {
+  vi.mocked(getOncologyResultTable).mockResolvedValueOnce({ rows: [{
+    id: 'sample-pgx', values: { gene: 'DPYD', locus: 'rs3918290' },
+  }] });
+  render(<ChemotherapyResultView {...props} activeRow={null} clearActiveRow={vi.fn()} referenceGenome="hg19" />);
+  const snp = await screen.findByRole('link', { name: 'rs3918290' });
+  expect(snp).toHaveAttribute('href', 'https://www.ncbi.nlm.nih.gov/snp/rs3918290');
+  expect(screen.getAllByRole('link', {name:'DPYD'})[0].getAttribute('href')).toContain('www.ncbi.nlm.nih.gov/gene/');
+  expect(screen.getByRole('button', {name:'1:97915614'})).toBeEnabled();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

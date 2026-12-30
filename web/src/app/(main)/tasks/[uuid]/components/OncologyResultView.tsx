@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cnvInterval } from '../utils/somatic-cnv';
+import { IGVViewer, PositionLink } from './IGVViewer';
+import type { SomaticWhereNode } from '@/lib/somatic-filters/types';
 import { BarChart3, ChevronRight } from 'lucide-react';
 import { TableViewControls, useTableView } from '@/components/shared/TableViewControls';
 import { useBusinessPermissions } from '@/components/providers/BusinessPermissionProvider';
@@ -9,6 +11,7 @@ import { useText } from '@/i18n/useText';
 import { focusVariant, getOncologyResultTable, pinVariant, queryOncologyParquetTable } from '../result-api';
 import { retainBrowserTable } from '@/lib/parquet-browser';
 import {
+  formatFusionVaf,
   oncologyColumnValue,
   oncologyParquetTables,
   oncologyResultModules,
@@ -150,10 +153,17 @@ export function OncologyResultView({
     return retainBrowserTable(taskId, tab);
   }, [isParquetBacked, taskId, tab]);
 
-  const compiledWhere = useMemo(
-    () => (somaticFilter ? compileSomaticFilter(somaticFilter) : undefined),
-    [somaticFilter],
-  );
+  const [igv, setIgv] = useState<(Breakpoint & { partner?: Breakpoint }) | null>(null);
+  const compiledWhere = useMemo<SomaticWhereNode | undefined>(() => {
+    const filter = somaticFilter ? compileSomaticFilter(somaticFilter) : undefined;
+    if (tab !== 'fusion') return filter;
+    // Scope the table before paging, even for unfiltered and marked rows.
+    const scope: SomaticWhereNode = { kind: 'or', children: [
+      { kind: 'is_null', column: 'Event_Type' },
+      { kind: 'not', child: { kind: 'in', column: 'Event_Type', values: ['Deletion', 'Duplication', 'DELETION', 'DUPLICATION', 'deletion', 'duplication'] } },
+    ] };
+    return filter ? { kind: 'and', children: [scope, filter] } : scope;
+  }, [somaticFilter, tab]);
 
   const [result, setResult] = useState<OncologyResultRow[] | null>(null);
   const [totalCount, setTotalCount] = useState<number>(0);
@@ -221,7 +231,9 @@ export function OncologyResultView({
             )
           : await getOncologyResultTable(taskId, tab, signal);
         if (signal.aborted) return;
-        setResult(table.rows);
+        setResult(tab === 'fusion' && !remoteQuery
+          ? table.rows.filter(row => !/^(deletion|duplication)$/i.test(String(oncologyColumnValue(row, 'eventType'))))
+          : table.rows);
         setTotalCount(table.total ?? table.rows.length);
         setUnfilteredCount(table.unfilteredTotal ?? table.rows.length);
         if (remoteQuery) {
@@ -266,10 +278,14 @@ export function OncologyResultView({
     if (typeof value !== 'string') return String(value);
     return value.startsWith('oncologyResults.') ? t(value) : value;
   };
+  const cellText = (row: OncologyResultRow, key: string) => {
+    const value = oncologyColumnValue(row, key);
+    return tab === 'fusion' && key === 'af' ? formatFusionVaf(value) : display(value);
+  };
   const tableColumns = [...config.columns, ...optionalColumns].map(id => ({
     id,
     header: label(id),
-    accessor: (row: OncologyResultRow) => display(oncologyColumnValue(row, id)),
+    accessor: (row: OncologyResultRow) => cellText(row, id),
   }));
   const columns = view.apply(tableColumns).filter(column => column.visible).map(column => column.id);
   const cellPadding = view.density === 'compact' ? 'px-3 py-2' : 'px-3 py-3';
@@ -400,14 +416,16 @@ export function OncologyResultView({
 
   return (
     <section aria-label={title} className="flex h-full min-h-0 flex-col gap-3 pt-3">
+      {igv && <IGVViewer taskId={taskId} {...igv} showSoftClips isOpen onClose={() => setIgv(null)} />}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-fg-default">{title}</h2>
+          {tab === 'fusion' && <p className="text-xs text-fg-muted">{t('oncologyResults.fusionExonHint')}</p>}
           {tab === 'neoantigen' && <p className="text-xs text-fg-muted">{label('prediction')}</p>}
         </div>
         {state === 'ready' && pageRows.length > 0 && (
           <CopyTableButton
-            rows={[columns.map(label), ...pageRows.map(row => columns.map(key => display(oncologyColumnValue(row, key))))]}
+            rows={[columns.map(label), ...pageRows.map(row => columns.map(key => cellText(row, key)))]}
           />
         )}
       </header>
@@ -561,7 +579,9 @@ export function OncologyResultView({
                           className="whitespace-nowrap px-3 py-2 font-medium"
                           aria-sort={sort?.key === key ? (sort.direction === 1 ? 'ascending' : 'descending') : undefined}
                         >
-                          <button
+                          {tab === 'fusion' && /^(region|expectedExon)[53]$/.test(key)
+                            ? <span title={t('oncologyResults.fusionExonHint')}>{label(key)}</span>
+                            : <button
                             type="button"
                             onClick={() => {
                               setSort({ key, direction: sort?.key === key && sort.direction === 1 ? -1 : 1 });
@@ -569,7 +589,7 @@ export function OncologyResultView({
                             }}
                           >
                             {label(key)} {sort?.key === key && (sort.direction === 1 ? '↑' : '↓')}
-                          </button>
+                          </button>}
                         </th>
                       ))}
                     </tr>
@@ -609,7 +629,17 @@ export function OncologyResultView({
                         )}
                         {columns.map((key, index) => {
                           const value = oncologyColumnValue(row, key);
-                          const text = display(value);
+                          const text = cellText(row, key);
+                          if (tab === 'fusion' && (key === 'breakpoint5' || key === 'breakpoint3')) {
+                            const point = breakpoint(text);
+                            if (point) {
+                              const other = breakpoint(oncologyColumnValue(row, key === 'breakpoint5' ? 'breakpoint3' : 'breakpoint5'));
+                              return <td key={key} className={cellPadding + ' whitespace-nowrap tabular-nums'}>
+                                <PositionLink {...point} onClick={() => setIgv(key === 'breakpoint3' && other
+                                  ? { ...other, partner: point } : { ...point, partner: other })} />
+                              </td>;
+                            }
+                          }
                           if (index === 0)
                             return (
                               <th scope="row" key={key} className={cellPadding + ' whitespace-nowrap font-medium'}>
@@ -731,4 +761,12 @@ export function OncologyResultView({
       )}
     </section>
   );
+}
+
+type Breakpoint = { chromosome: string; position: number };
+
+function breakpoint(value: OncologyValue | undefined): Breakpoint | undefined {
+  const match = /^([^:\s]+):([1-9]\d*)$/.exec(String(value));
+  if (!match || !Number.isSafeInteger(Number(match[2]))) return undefined;
+  return { chromosome: match[1], position: Number(match[2]) };
 }

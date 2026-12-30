@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { queryBrowserParquet } from '@/lib/parquet-browser';
 import { DEFAULT_FILTER_STATE } from './types';
-import { getCNVSegments, getMitochondrialVariants, getSNVIndels, getOncologyResultTable, focusVariant, pinVariant, reviewVariant, saveResultRowAdjustment } from './result-api';
+import { oncologyColumnValue } from './oncology-results';
+import { queryOncologyParquetTable, getCNVSegments, getMitochondrialVariants, getSNVIndels, getOncologyResultTable, focusVariant, pinVariant, reviewVariant, saveResultRowAdjustment } from './result-api';
 
 vi.mock('@/lib/api', () => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), download: vi.fn() }, ApiError: class extends Error {} }));
 vi.mock('@/lib/parquet-browser',()=>({queryBrowserParquet:vi.fn(),exportBrowserParquet:vi.fn(),updateBrowserOverlay:vi.fn().mockResolvedValue(undefined)}));
@@ -193,4 +194,29 @@ it('normalizes hotspot indels and retains the original somatic evidence and revi
     interpretation: 'saved', filter: 'PASS', tumorAltAd: 22, tumorDp: 1871, tumorAf: 0.0118,
     proband: { alleleDepth: '1849,22' },
   });
+});
+
+it('keeps fusion transcript ranks and computes only oriented, precise junctions', async () => {
+  const annotationValues = {
+    Role_A: '5p', Role_B: '3p', Transcript_A: 'NM_001198679.3', Transcript_B: 'NM_001754.5',
+    Chrom_A: '8', Pos_A: '93029591', Chrom_B: '21', Pos_B: '36231770',
+    Exon_A: '', Intron_A: '2/11', Exon_B: '6/9', Intron_B: '', Strand_A: '-1', Strand_B: '-1',
+  };
+  vi.mocked(queryBrowserParquet).mockResolvedValueOnce({
+    items: [{id: 'a', annotationValues}], total: 1, rowCount: 1, columns: [], columnTypes: {},
+    fieldProfileVersion: 'parquet-fields-v2', offset: 0, limit: 20, version: 'hash', attemptId: 'attempt',
+  });
+  const {rows: [row]} = await queryOncologyParquetTable('task', 'fusion', { page: 0, pageSize: 20 });
+  expect(['transcript5','breakpoint5','region5','expectedExon5','transcript3','breakpoint3','region3','expectedExon3']
+    .map(key => oncologyColumnValue(row, key))).toEqual([
+    'NM_001198679.3','8:93029591','Intron 2/11','≈ 2/12','NM_001754.5','21:36231770','Exon 6/9','6/9',
+  ]);
+  const details = { ...row.details, exon3: null, intron3: '5/9' };
+  expect(oncologyColumnValue({...row, details}, 'expectedExon3')).toBe('≈ 6/10');
+  const ambiguous: Record<string, string | boolean | null>[] = [
+    {role3:'5p'}, {imprecise:true}, {intron3:'5-6/9'}, {transcript3:null},
+  ];
+  for (const change of ambiguous) {
+    expect(oncologyColumnValue({...row, details:{...details,...change}}, 'expectedExon3')).toBeNull();
+  }
 });

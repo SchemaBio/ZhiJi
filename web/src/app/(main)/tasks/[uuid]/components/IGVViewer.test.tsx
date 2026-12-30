@@ -18,13 +18,26 @@ beforeEach(() => { vi.mocked(getIGVSnapshot).mockResolvedValue({ available: fals
 const session: IGVSession = { taskUuid: 'task', executionAttemptId: 'attempt', version: 'version', available: true, reference: { available: true, id: 'hg19', fastaURL: '/reference.fa', indexURL: '/reference.fa.fai' }, tracks: [] };
 const props = { taskId: 'task', chromosome: '1', position: 10, isOpen: true, onClose: vi.fn(), session };
 
-it('enables authenticated range reads for self-hosted reference and alignment tracks',async()=>{
+it('opens both fusion loci and switches to either breakpoint in the same browser', async () => {
  const browser={search:vi.fn().mockResolvedValue(undefined),loadTrack:vi.fn().mockResolvedValue({}),dispose:vi.fn(),toSVG:vi.fn(),removeTrackByName:vi.fn(),updateViews:vi.fn().mockResolvedValue(undefined),currentLoci:vi.fn().mockReturnValue('chr1:1-110')};
  vi.mocked(igv.createBrowser).mockResolvedValue(browser);
- render(<IGVViewer {...props} session={{...session,transport:'api',tracks:[{id:'bam:0',name:'BAM',type:'alignment',format:'bam',hasIndex:true,available:true}]}}/>);
+ render(<IGVViewer {...props} partner={{chromosome:'8', position:500}} />);
+ await waitFor(()=>expect(browser.search).toHaveBeenCalledWith('chr1:1-110 chr8:400-600'));
+ fireEvent.click(screen.getByRole('button',{name:/3′ · chr8/}));
+ await waitFor(()=>expect(browser.search).toHaveBeenCalledWith('chr8:400-600'));
+ fireEvent.click(screen.getByRole('button',{name:/5′ · chr1/}));
+ await waitFor(()=>expect(browser.search).toHaveBeenCalledWith('chr1:1-110'));
+ expect(igv.createBrowser).toHaveBeenCalledTimes(1);
+});
+
+it.each([undefined, true])('loads authenticated alignments with showSoftClips=%s',async(showSoftClips)=>{
+ const browser={search:vi.fn().mockResolvedValue(undefined),loadTrack:vi.fn().mockResolvedValue({}),dispose:vi.fn(),toSVG:vi.fn(),removeTrackByName:vi.fn(),updateViews:vi.fn().mockResolvedValue(undefined),currentLoci:vi.fn().mockReturnValue('chr1:1-110')};
+ vi.mocked(igv.createBrowser).mockResolvedValue(browser);
+ render(<IGVViewer {...props} showSoftClips={showSoftClips} session={{...session,transport:'api',tracks:[{id:'bam:0',name:'BAM',type:'alignment',format:'bam',hasIndex:true,available:true}]}}/>);
  await waitFor(()=>expect(browser.loadTrack).toHaveBeenCalled());
  expect(igv.createBrowser).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({reference:expect.objectContaining({withCredentials:true})}));
  expect(browser.loadTrack).toHaveBeenCalledWith(expect.objectContaining({format:'bam',withCredentials:true}));
+ expect(browser.loadTrack.mock.calls.find(([track]) => track.format === 'bam')?.[0].showSoftClips).toBe(showSoftClips);
 });
 
 describe('IGV browser lifecycle', () => {

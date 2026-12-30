@@ -557,8 +557,8 @@ export function VariantDetailPanel({ taskId, table = 'snv-indel', onNavigate, re
         <div key={variant.id} className="yj-inspector-summary space-y-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <strong className="text-sm text-fg-default">{variant.gene || t("tasks.geneNotProvidedac7186")}</strong>
-            {variant.position > 0 && <span className="font-mono text-fg-default">{variant.chromosome}:{variant.position}</span>}
-            {!variant.hotspotTargetOnly && <span className="font-mono">{variant.ref} → {variant.alt}</span>}
+            {variant.position > 0 && <span>VCF POS <span className="font-mono text-fg-default">{variant.chromosome}:{variant.position}</span></span>}
+            {!variant.hotspotTargetOnly && <span className="min-w-0 break-all">VCF Ref &gt; Alt <span className="font-mono text-fg-default">{variant.ref}&gt;{variant.alt}</span></span>}
           </div>
           {!variant.hotspotTargetOnly && <>
             <div className="flex flex-wrap gap-x-2 font-mono text-fg-default">

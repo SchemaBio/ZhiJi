@@ -682,7 +682,7 @@ function parquetColumn(type: ResultQueryType, column: string): string {
     iscnCandidate: 'ISCN_Candidate',
     repeatUnit: 'Repeat_Unit', normalRangeMax: 'Normal_Max',
     filter: 'Filter', tlod: 'TLOD', nlod: 'NLOD', nalod: 'NALOD', popaf: 'POPAF',
-    tumorAf: 'Tumor_AF', normalAf: 'Normal_AF', impact: 'Impact', consequence: 'Consequence',
+    tumorAf: 'Tumor_AF', tumorAltAd: 'Tumor_Alt_AD', tumorDp: 'Tumor_DP', normalAf: 'Normal_AF', impact: 'Impact', consequence: 'Consequence',
     alphaMissenseScore: 'AlphaMissense_AM',
   };
   if (type === 'str' && column === 'status') return 'STR_Status';
@@ -936,6 +936,7 @@ const ONCOLOGY_PARQUET_SORT_MAP: Record<string, Record<string, string>> = {
     filter: 'Filter', frame: 'Reading_Frame', isReciprocal: 'Is_Reciprocal',
     af: 'AF', uniqFrag: 'Uniq_Frag', dp: 'DP', meanMapq: 'Mean_MAPQ',
     spanBp: 'Span_BP', gene5: 'Gene_A', gene3: 'Gene_B',
+    transcript5: 'Transcript_A', transcript3: 'Transcript_B', breakpoint5: 'Pos_A', breakpoint3: 'Pos_B',
   },
 };
 
@@ -1058,8 +1059,11 @@ function mapParquetRowToOncologyRow(tab: 'cnv-gene' | 'cnv-exon' | 'cnv-chrom' |
       eventId: s(ann.id),
       gene5: geneA || '—',
       gene3: geneB || '—',
-      exon5: s(ann.Exon_A) || s(ann.Intron_A) || null,
-      exon3: s(ann.Exon_B) || s(ann.Intron_B) || null,
+      exon5: s(ann.Exon_A) || null,
+      exon3: s(ann.Exon_B) || null,
+      intron5: s(ann.Intron_A) || null,
+      intron3: s(ann.Intron_B) || null,
+      imprecise: ann.Imprecise === true || ann.Imprecise === 'true',
       cytoband5: s(ann.Cytoband_A) || null,
       cytoband3: s(ann.Cytoband_B) || null,
       transcript5: s(ann.Transcript_A) || null,

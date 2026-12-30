@@ -39,12 +39,16 @@ export function transcriptLocation(variant: SNVIndel) {
   const location = sourceAnnotation(variant, 'Location') ?? '';
   const parse = (kind: 'Exon' | 'Intron', column: string) => {
     const value = location.match(new RegExp(`\\b${kind}\\s*(\\d+(?:-\\d+)?)(?:\\s*/\\s*(\\d+))?`, 'i'));
-    const raw = sourceAnnotation(variant, column);
+    const raw = sourceAnnotation(variant, column) ?? sourceAnnotation(variant, kind)
+      ?? (kind === 'Exon' ? variant.exon : variant.intron);
     const match = value ?? raw?.trim().match(/^(\d+(?:-\d+)?)(?:\s*\/\s*(\d+))?$/);
     return { number: match?.[1], total: match?.[2] };
   };
   const exon = parse('Exon', 'EXON'), intron = parse('Intron', 'INTRON');
+  const rank = (part: typeof exon) => part.number ? part.number + (part.total ? '/' + part.total : '') : '—';
   return {
+    exonRank: rank(exon),
+    intronRank: rank(intron),
     label: exon.number ? `Exon${exon.number}` : intron.number ? `Intron${intron.number}` : '—',
     location: location || undefined,
     exonNumber: exon.number,
@@ -63,4 +67,21 @@ export function formatPopulationFrequency(value?: string | number, t: TextTransl
     const number = optionalAnnotationNumber(part.trim());
     return number !== undefined && number >= 0 && number <= 1 ? String(number) : t('history.notProvided071fb2');
   }).join(' & ');
+}
+
+// Presentation only. The original VCF allele remains the key for evidence and review.
+export function displayAllele({ position, ref, alt }: Pick<SNVIndel, 'position' | 'ref' | 'alt'>) {
+  if (!(position > 0) || !/^[ACGTN]+$/i.test(ref) || !/^[ACGTN]+$/i.test(alt) || ref === alt) {
+    return { start: position > 0 ? position : null, end: null, ref: ref || '—', alt: alt || '—' };
+  }
+  let prefix = 0;
+  while (prefix < Math.min(ref.length, alt.length) && ref[prefix] === alt[prefix]) prefix++;
+  let r = ref.length, a = alt.length;
+  while (r > prefix && a > prefix && ref[r - 1] === alt[a - 1]) { r--; a--; }
+  const deleted = ref.slice(prefix, r);
+  const inserted = alt.slice(prefix, a);
+  const start = position + prefix;
+  return deleted
+    ? { start, end: start + deleted.length - 1, ref: deleted, alt: inserted || '-' }
+    : { start: start > 1 ? start - 1 : null, end: '-', ref: '-', alt: inserted };
 }

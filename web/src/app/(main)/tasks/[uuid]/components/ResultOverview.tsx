@@ -25,7 +25,7 @@ const TYPE_LABELS: Array<{ key: string; label: string; tab: TabType }> = [
 ];
 
 // Count variant records. Coverage targets, biomarkers and predictions have their own result units.
-const ONCOLOGY_COUNT_TABS = new Set<TabType>(['snv-indel', 'cnv-gene', 'cnv-exon', 'fusion', 'cnv-chrom', 'germline']);
+const ONCOLOGY_COUNT_TABS = new Set<TabType>(['snv-indel', 'cnv-gene', 'fusion', 'cnv-chrom', 'germline']);
 
 function stateDescription(context: ResultContext, t: TextTranslator = chineseText) {
   switch (context.state) {

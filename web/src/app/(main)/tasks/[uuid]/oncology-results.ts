@@ -23,8 +23,11 @@ const modules = {
   },
   fusion: {
     label: 'fusion',
-    columns: ['fusionName', 'svClass', 'eventType', 'filter', 'frame', 'isReciprocal', 'af', 'uniqFrag', 'dp', 'srPeSc', 'meanMapq', 'breakpoint5', 'breakpoint3'],
-    optionalColumns: ['gene5', 'gene3', 'exon5', 'exon3', 'cytoband5', 'cytoband3', 'ighRegion', 'spanBp', 'orientationStatus', 'transcript5', 'transcript3', 'strand5', 'strand3', 'methods', 'techFlags', 'source', 'confidence', 'review'],
+    columns: ['fusionName', 'eventType', 'af', 'frame',
+      'transcript5', 'breakpoint5', 'region5', 'expectedExon5',
+      'transcript3', 'breakpoint3', 'region3', 'expectedExon3',
+      'svClass', 'filter', 'isReciprocal', 'uniqFrag', 'dp', 'srPeSc', 'meanMapq'],
+    optionalColumns: ['gene5', 'gene3', 'cytoband5', 'cytoband3', 'ighRegion', 'spanBp', 'orientationStatus', 'strand5', 'strand3', 'methods', 'techFlags', 'source', 'confidence', 'review'],
     filters: ['svClass', 'eventType', 'frame', 'filter'],
   },
   chemotherapy: {
@@ -122,7 +125,37 @@ const fusionPairFields: Record<string, [key: string, side: 0 | 1]> = {
   transcript5: ['transcript', 0], transcript3: ['transcript', 1],
 };
 
+export function formatFusionVaf(value: OncologyValue | undefined): string {
+  if (value == null || typeof value === 'boolean' || String(value).trim() === '') return '—';
+  const af = Number(value);
+  return Number.isFinite(af) ? (af * 100).toFixed(2) + '%' : '—';
+}
+
+// VEP ranks follow transcript order on both strands. Only infer the
+// adjacent retained exon for an oriented, precise intronic junction.
+function fusionLocation(row: OncologyResultRow, side: '5' | '3') {
+  const field = (key: string) => String(oncologyColumnValue(row, key + side) ?? '').trim();
+  const rank = (key: string) => {
+    const value = field(key);
+    return /^(?:[1-9]\d*)(?:-\d+)?(?:\/[1-9]\d*)?$/.test(value) ? value : '';
+  };
+  const exon = rank('exon'), intron = rank('intron');
+  const region = [exon && 'Exon ' + exon, intron && 'Intron ' + intron].filter(Boolean).join(' / ');
+  const oriented = row.details?.role5 === '5p' && row.details?.role3 === '3p';
+  if (!oriented || row.details?.imprecise || !field('transcript') || (exon && intron))
+    return { region, expected: null };
+  if (exon) return { region, expected: exon };
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(intron);
+  if (!match || Number(match[1]) > Number(match[2])) return { region, expected: null };
+  const adjacent = Number(match[1]) + (side === '3' ? 1 : 0);
+  return { region, expected: '≈ ' + adjacent + '/' + (Number(match[2]) + 1) };
+}
+
 export function oncologyColumnValue(row: OncologyResultRow, key: string): OncologyValue | undefined {
+  if (key === 'region5' || key === 'region3' || key === 'expectedExon5' || key === 'expectedExon3') {
+    const location = fusionLocation(row, key.endsWith('5') ? '5' : '3');
+    return key.startsWith('region') ? location.region || null : location.expected;
+  }
   if (key === 'breakpoint5' || key === 'breakpoint3' || key === 'strand5' || key === 'strand3') {
     const direct = Object.hasOwn(row.values, key) ? row.values[key] : row.details?.[key];
     if (key.startsWith('breakpoint')) return typeof direct === 'string' ? direct.replace(/\s+\([+−-]\)$/, '') : direct;
@@ -171,6 +204,7 @@ export function getOncologyTabs(task: AnalysisTaskDetail, context: ResultContext
   const vcf = task.template === 'vcf2anno';
   if (!paired && !rna && !single && !vcf && !context?.oncology) return undefined;
   return oncologyTabs.filter(tab => {
+    if (tab === 'hotspot' || tab === 'cnv-exon') return false;
     if (tab === 'germline') return paired;
     if (tab === 'chemotherapy' && (paired || single)) return true;
     if (tab === 'snv-indel') return vcf || Boolean(context?.types?.[tab] || context?.parquet?.tables.includes(tab));

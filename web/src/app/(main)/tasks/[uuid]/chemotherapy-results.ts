@@ -101,3 +101,34 @@ export function mergeChemotherapyRows(results: OncologyResultRow[], availability
     ...unmatched.map(row => tableRow(availability, undefined, row)),
   ];
 }
+
+// 1-based GRCh37/38. schema-somatic/data/chemotherapy_sites.tsv provides
+// historical task coordinates. Sample report coordinates take precedence.
+const pgxSites: Record<string, [string, number, number]> = {
+  rs3918290: ['1', 97915614, 97450058], rs55886062: ['1', 97981343, 97515787],
+  rs67376798: ['1', 97547947, 97082391], rs75017182: ['1', 98045449, 97579893],
+  rs115232898: ['1', 98165030, 97699474], rs116855232: ['13', 48619855, 48045719],
+  rs1800462: ['6', 18143955, 18143724], rs1800460: ['6', 18139228, 18138997],
+  rs1142345: ['6', 18130918, 18130687], rs4148323: ['2', 234669144, 233760498],
+  rs28897672: ['17', 41258504, 43106487],
+  // Ensembl REST /variation/human/{rsID} on grch37.rest and rest.ensembl.org.
+  rs56038477: ['1', 98039419, 97573863], rs146356975: ['1', 98060705, 97595149],
+  rs112766203: ['1', 97770835, 97305279],
+  // IGV anchor at the UGT1A1 TA repeat start (ClinVar RCV000664402).
+  rs8175347: ['2', 234668881, 233760235],
+};
+
+export function chemotherapyPositions(row: OncologyResultRow, reference?: string) {
+  const build = (name: string) => /^(hg19|GRCh37)$/i.test(name) ? 1 : /^(hg38|GRCh38)$/i.test(name) ? 2 : 0;
+  const index = build(reference ?? '');
+  const assembly = String(row.details?.assembly ?? '');
+  if (!index || (assembly && build(assembly) !== index)) return [];
+  const chromosome = String(row.details?.chrom ?? '').replace(/^chr/i, '');
+  const position = Number(row.details?.position);
+  if (/^(?:[1-9]|1[0-9]|2[0-2]|X|Y|MT)$/.test(chromosome) && Number.isSafeInteger(position) && position > 0)
+    return [{ chromosome, position }];
+  return String(row.values.locus ?? '').split(/[,;\s]+/).flatMap(id => {
+    const site = /^rs\d+$/.test(id) && pgxSites[id];
+    return site ? [{ chromosome: site[0], position: site[index] }] : [];
+  });
+}

@@ -11,7 +11,9 @@ import { useText } from '@/i18n/useText';
 import { chemotherapyGuidelines } from '@/lib/chemotherapy-guidelines';
 import { clinpgxArchive } from '@/lib/chemotherapy-clinpgx';
 import { getOncologyResultTable } from '../result-api';
-import { mergeChemotherapyRows, type ChemotherapyRow } from '../chemotherapy-results';
+import { IGVViewer, PositionLink } from './IGVViewer';
+import { ncbiGeneURL } from '../utils/ncbi-gene';
+import { chemotherapyPositions, mergeChemotherapyRows, type ChemotherapyRow } from '../chemotherapy-results';
 import { oncologyColumnValue, type OncologyResultRow, type OncologyResultSummary, type OncologyValue } from '../oncology-results';
 import { CopyTableButton } from './CopyTableButton';
 import { OncologyResultInspector } from './OncologyResultInspector';
@@ -31,6 +33,7 @@ export function ChemotherapyResultView({ taskId, summary, referenceGenome, activ
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState('');
+  const [igv, setIgv] = useState<{ chromosome: string; position: number } | null>(null);
   const [gene, setGene] = useState('');
   const [status, setStatus] = useState('');
   const [sort, setSort] = useState<{ column: string; direction: 'asc' | 'desc' }>();
@@ -59,6 +62,8 @@ export function ChemotherapyResultView({ taskId, summary, referenceGenome, activ
     return input.startsWith('oncologyResults.') || input.startsWith('chemotherapyCatalog.') ? t(input) : input;
   };
   const value = (row: ChemotherapyRow, id: string): OncologyValue | undefined => {
+    if (id === 'coordinate') return chemotherapyPositions(row, referenceGenome)
+      .map(p => p.chromosome + ':' + p.position).join(', ');
     if (id === 'drug' && row.marker) {
       return chemotherapyGuidelines[row.marker.guideline].drugs.map(catalog).join(' / ');
     }
@@ -66,11 +71,25 @@ export function ChemotherapyResultView({ taskId, summary, referenceGenome, activ
     return id === 'sampleSource' && typeof raw === 'string' ? chemotherapySource(raw, t) : raw;
   };
   const makeColumn = (id: string, header: string, width: number): Column<ChemotherapyRow> => ({
-    id, header, width, sortable: true, align: 'center', accessor: row => display(value(row, id)),
+    id, header, width, sortable: true, align: 'center', accessor: row => {
+      const text = display(value(row, id));
+      if (id === 'coordinate' && text !== '—') return <div className="flex flex-col items-center">
+        {chemotherapyPositions(row, referenceGenome).map(point =>
+          <PositionLink key={point.chromosome + ':' + point.position} {...point} onClick={() => setIgv(point)} />)}
+      </div>;
+      const link = (label: string, href: string) => <a key={label} href={href} target="_blank" rel="noopener noreferrer"
+        className="text-accent-fg hover:underline" onClick={event => event.stopPropagation()}>{label}</a>;
+      if (id === 'gene' && /^[A-Za-z0-9_.-]+$/.test(text) && text !== '-') return link(text, ncbiGeneURL(text));
+      if (id === 'locus' && text !== '—') return <div className="flex flex-col items-center">
+        {text.split(/[,;\s]+/).map(rs => /^rs\d+$/.test(rs) ? link(rs, 'https://www.ncbi.nlm.nih.gov/snp/' + rs) : rs)}
+      </div>;
+      return text;
+    },
   });
   const columns = [
     makeColumn('gene', oncology('gene'), 92), makeColumn('marker', catalog('marker'), 125),
-    makeColumn('locus', 'rsID', 120), makeColumn('status', oncology('status'), 118),
+    makeColumn('locus', 'rsID', 120),
+    makeColumn('coordinate', t('tasks.variantPosition9e0b4c') + (referenceGenome ? ' (' + referenceGenome + ')' : ''), 165), makeColumn('status', oncology('status'), 118),
     makeColumn('genotype', oncology('genotype'), 130), makeColumn('phenotype', oncology('phenotype'), 135),
     makeColumn('efficacy', catalog('efficacy'), 140), makeColumn('toxicityRisk', catalog('toxicityRisk'), 142),
     makeColumn('drug', oncology('drug'), 145), makeColumn('guideline', catalog('guideline'), 155),
@@ -148,6 +167,7 @@ export function ChemotherapyResultView({ taskId, summary, referenceGenome, activ
       <a href={clinpgxArchive.source} className="text-accent-fg hover:underline" target="_blank" rel="noreferrer">ClinPGx / PharmGKB · {clinpgxArchive.date}</a>
       {' · '}<a href={clinpgxArchive.license} className="text-accent-fg hover:underline" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
     </p>
+    {igv && <IGVViewer taskId={taskId} {...igv} isOpen onClose={() => setIgv(null)} />}
     {selected && <OncologyResultInspector key={selected.id} taskId={taskId} tab="chemotherapy" row={{ ...selected, values: { ...selected.values, drug: value(selected, 'drug') ?? null } }}
       referenceGenome={referenceGenome} related={[]} sourceLinks={selected.sources.map(source => ({ ...source, label: source.category ? source.label + ' · ' + catalog(source.category === 'efficacy' ? 'efficacy' : 'toxicityRisk') : source.label }))} onNavigate={() => {}}
       historyRevision={0} onClose={() => { setSelectedId(null); if (activeRow) clearActiveRow(); }} />}

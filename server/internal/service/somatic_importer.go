@@ -1491,7 +1491,7 @@ func importSVToParquet(tsvPath, outParquet string) (int64, int64, error) {
 			StrandB:            get(rec, "strand_b"),
 			RoleB:              get(rec, "role_b"),
 		}
-		if row.Filter == "PASS" {
+		if row.Filter == "PASS" && !strings.EqualFold(row.EventType, "Deletion") && !strings.EqualFold(row.EventType, "Duplication") {
 			filtered++
 		}
 		batch = append(batch, row)
@@ -1758,6 +1758,9 @@ func parseChemotherapyTSV(path string, isPaired bool) ([]map[string]interface{},
 			"values":             values,
 			"pgxForwardGenotype": fwdGT,
 			"details": map[string]interface{}{
+				"assembly":       get(rec, "assembly"),
+				"chrom":          get(rec, "chrom"),
+				"position":       get(rec, "position"),
 				"assaySample":    get(rec, "sample"),
 				"depth":          parseIntDefault(get(rec, "depth"), 0),
 				"alleles":        fmt.Sprintf("%s/%s (ref=%s, alt=%s)", ref, alt, get(rec, "ref_reads"), get(rec, "alt_reads")),

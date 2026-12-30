@@ -285,7 +285,7 @@ export default function AnalysisDetailPage() {
 
   // 渲染当前标签页内容
   const renderTabContent = () => {
-    if (oncologyTabs?.some(tab => tab.id === activeTab) && (activeTab === 'germline' || activeTab === 'hotspot')) {
+    if (oncologyTabs?.some(tab => tab.id === activeTab) && activeTab === 'germline') {
       const table = activeTab;
       const summary = resultContext?.oncology?.[table];
       if (summary?.state !== 'ready') {

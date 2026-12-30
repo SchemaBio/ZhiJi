@@ -1,4 +1,5 @@
 import { useText } from '@/i18n/useText';
+import { badgeColors } from '@/components/shared/badge-styles';
 import type { ResultContext } from '../types';
 
 export function CNVSexWarning({ context }: { context: Pick<ResultContext, 'qc' | 'oncology'> }) {
@@ -11,7 +12,7 @@ export function CNVSexWarning({ context }: { context: Pick<ResultContext, 'qc' |
       cnv === sry || typeof reads !== 'number' || !Number.isSafeInteger(reads) || reads < 0) return null;
   const sexLabel = (sex: string) => t(sex === 'male' ? 'samples.male51625d' : 'samples.female26bc84');
   return (
-    <p role="alert" className="mb-2 rounded-md border border-warning-emphasis bg-warning-subtle px-3 py-1.5 text-xs text-warning-fg">
+    <p role="alert" className={`mb-2 rounded-md border px-3 py-1.5 text-xs ${badgeColors.amber} dark:border-amber-800`}>
       {t('oncologyQc.cnvSexConflict', { reads: reads.toLocaleString(t.locale), sry: sexLabel(sry), cnv: sexLabel(cnv) })}
     </p>
   );

@@ -1,3 +1,4 @@
+import { displayAllele } from './snv-annotations';
 import { describe, expect, it, vi } from 'vitest';
 import { clinvarReviewStars, formatPopulationFrequency, formatPredictionLabel, optionalAnnotationNumber, sourceAnnotation } from './snv-annotations';
 import { getSNVIndels } from '../result-api';
@@ -59,4 +60,12 @@ describe('workflow SNV annotations', () => {
     expect(variant.evoAnnotation).toBe('Pathogenic');
     expect(sourceAnnotation(variant, 'AlphaMissense_AM', variant.alphaMissenseScore)).toBe('0.9&0.7');
   });
+});
+
+it('renders SNVs, insertions, deletions and MNVs without changing source alleles', () => {
+  const allele = (ref: string, alt: string) => displayAllele({position: 100, ref, alt});
+  expect(allele('C','T')).toEqual({start:100,end:100,ref:'C',alt:'T'});
+  expect(allele('C','CGTT')).toEqual({start:100,end:'-',ref:'-',alt:'GTT'});
+  expect(allele('GGA','G')).toEqual({start:101,end:102,ref:'GA',alt:'-'});
+  expect(allele('GG','AT')).toEqual({start:100,end:101,ref:'GG',alt:'AT'});
 });

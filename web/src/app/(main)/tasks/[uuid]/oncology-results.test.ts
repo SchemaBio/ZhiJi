@@ -33,7 +33,7 @@ it('keeps germline out of explicit single-sample tasks even if the context carri
     reference: { available: true, declaredId: 'hg38' }, qc: [], permissions: { canReview: true, canFocus: true },
     members: [{ id: 'normal', role: 'normal' }],
     types: { 'snv-indel': { total: 2, reviewed: 0, focused: 0 } },
-    oncology: { germline: { state: 'ready', total: 4 } },
+    oncology: { 'cnv-exon': { state: 'ready', total: 7 }, hotspot: { state: 'ready', total: 1 }, germline: { state: 'ready', total: 4 } },
   };
   const task: AnalysisTaskDetail = {
     template: 'tumor_single', pipelineId: 'builtin-tumor-single-hg38', normalSampleId: 'stale',

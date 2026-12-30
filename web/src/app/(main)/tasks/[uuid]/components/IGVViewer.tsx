@@ -29,6 +29,8 @@ export interface IGVViewerProps {
   onClose: () => void;
   session?: IGVSession | null;
   flanking?: number;
+  showSoftClips?: boolean;
+  partner?: { chromosome: string; position: number };
 }
 
 export interface IGVReferenceConfig {
@@ -115,7 +117,7 @@ export function formatChromosome(chromosome: string): string {
   return `chr${name}`;
 }
 
-function trackConfiguration(track: IGVTrackDescriptor, resolver: SignedTrackResolver, t: TextTranslator, authenticated = false): IGVTrackConfig {
+function trackConfiguration(track: IGVTrackDescriptor, resolver: SignedTrackResolver, t: TextTranslator, authenticated = false, showSoftClips?: boolean): IGVTrackConfig {
   return {
     sync: true,
     type: track.type as IGVTrackConfig['type'],
@@ -123,7 +125,7 @@ function trackConfiguration(track: IGVTrackDescriptor, resolver: SignedTrackReso
     name: igvDisplayText(track.name, t),
     url: resolver.url(track.id),
     ...(track.hasIndex ? { indexURL: resolver.indexURL(track.id) } : {}),
-    ...(track.type === 'alignment' ? { height: 180 } : {}),
+    ...(track.type === 'alignment' ? { height: 180, ...(showSoftClips !== undefined ? { showSoftClips } : {}) } : {}),
     ...(authenticated ? {withCredentials: true} : {}),
   };
 }
@@ -154,7 +156,7 @@ function staticGeneTrack(session: IGVSession, t: TextTranslator): IGVTrackConfig
   };
 }
 
-export function IGVViewer({ taskId, chromosome, position, endPosition, isOpen, onClose, session: suppliedSession, flanking = 100 }: IGVViewerProps) {
+export function IGVViewer({ taskId, chromosome, position, endPosition, isOpen, onClose, session: suppliedSession, flanking = 100, showSoftClips, partner }: IGVViewerProps) {
   const { hasPermission } = useBusinessPermissions();
   const canSaveSnapshot = hasPermission('interpretation_reports.manage');
   const t = useText();
@@ -179,11 +181,16 @@ export function IGVViewer({ taskId, chromosome, position, endPosition, isOpen, o
   const navigationQueue = React.useRef<Promise<void>>(Promise.resolve());
   const session = suppliedSession ?? loadedSession;
 
-  const locus = React.useMemo(() => {
+  const [side, setSide] = React.useState<'both' | '5' | '3'>('both');
+  const firstLocus = React.useMemo(() => {
     const start = Math.max(1, Math.min(position, endPosition ?? position) - flanking);
     const end = Math.max(position, endPosition ?? position) + flanking;
     return `${formatChromosome(chromosome)}:${start}-${end}`;
   }, [chromosome, endPosition, flanking, position]);
+  const secondLocus = partner && `${formatChromosome(partner.chromosome)}:${Math.max(1, partner.position - flanking)}-${partner.position + flanking}`;
+  const dual = !!secondLocus && side === 'both';
+  const locus = !secondLocus || side === '5' ? firstLocus : side === '3' ? secondLocus : firstLocus + ' ' + secondLocus;
+  const lastWidth = React.useRef(0);
   const locusRef = React.useRef(locus);
   locusRef.current = locus;
 
@@ -195,12 +202,29 @@ export function IGVViewer({ taskId, chromosome, position, endPosition, isOpen, o
   React.useLayoutEffect(() => {
     if (!isOpen) return;
     const viewport=viewportRef.current,content=containerRef.current;
-    let frame=0;
+    let frame=0, timer=0;
     const schedule=()=>{
       if(frame)return;
       frame=requestAnimationFrame(()=>{
         const browser=browserRef.current;
         if(browser&&viewport&&content){
+          const width = content.clientWidth;
+          if (!loading && !showSnapshot && width > 0 && width !== lastWidth.current) {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => {
+              if (browserRef.current !== browser || content.clientWidth !== width) return;
+              lastWidth.current = width;
+              // Rebuild IGV viewport columns at the measured width, preserving panned loci.
+              const current = browser.currentLoci();
+              const regions = (Array.isArray(current) ? current : [current]).map(region =>
+                region.replace(/(\d+)\.\d+/g, n => String(Math.round(Number(n)))));
+              const target = regions.join(' ') || locusRef.current;
+              const requested = locusRef.current;
+              navigationQueue.current = navigationQueue.current.catch(() => {}).then(async () => {
+                if (browserRef.current === browser && locusRef.current === requested) await browser.search(target);
+              }).catch(() => {});
+            }, 100);
+          }
           if(expanded&&!showSnapshot)trackLayout.current.fit(browser,viewport.clientHeight,content.getBoundingClientRect().height);
           else trackLayout.current.restore(browser);
         }
@@ -211,15 +235,19 @@ export function IGVViewer({ taskId, chromosome, position, endPosition, isOpen, o
     if(viewport)observer?.observe(viewport);
     if(content)observer?.observe(content);
     window.addEventListener('resize',schedule);
-    // IGV's existing listener recalculates horizontal dimensions. Our observer
-    // independently fits vertical sample viewports after layout settles.
-    window.dispatchEvent(new Event('resize'));schedule();
-    return()=>{observer?.disconnect();window.removeEventListener('resize',schedule);if(frame)cancelAnimationFrame(frame);};
+    schedule();
+    return()=>{window.clearTimeout(timer);observer?.disconnect();window.removeEventListener('resize',schedule);if(frame)cancelAnimationFrame(frame);};
   },[expanded,isOpen,loading,showSnapshot,containerNode]);
 
   React.useEffect(() => {
     if (!isOpen) return;
     const controller = new AbortController();
+    // Snapshot storage accepts one genomic interval per image.
+    if (dual) {
+      setSnapshotLoading(false);
+      setSnapshotNotice('');
+      return;
+    }
     setSnapshotLoading(true);
     setSnapshotNotice('');
     void getIGVSnapshot(taskId, locus, controller.signal).then(value => {
@@ -230,7 +258,7 @@ export function IGVViewer({ taskId, chromosome, position, endPosition, isOpen, o
       if (!controller.signal.aborted) setSnapshotLoading(false);
     });
     return () => controller.abort();
-  }, [isOpen, taskId, locus, snapshotKey]);
+  }, [isOpen, taskId, locus, snapshotKey, dual]);
 
   React.useEffect(() => {
     setLoadedSession(null);
@@ -313,12 +341,13 @@ export function IGVViewer({ taskId, chromosome, position, endPosition, isOpen, o
         }
         if (containerRef.current) localizeIGVNavigation(containerRef.current, t);
         browserRef.current = browser;
+        lastWidth.current = containerRef.current?.clientWidth ?? 0;
         const failures: string[] = [];
         const tracks = session.tracks.filter(track => track.available && track.format !== 'cnr');
         const geneTrack = staticGeneTrack(session, t);
         const configurations: IGVTrackConfig[] = [
           ...(geneTrack ? [geneTrack] : []),
-          ...tracks.map(track => trackConfiguration(track, resolver, t, session.transport === 'api')),
+          ...tracks.map(track => trackConfiguration(track, resolver, t, session.transport === 'api', showSoftClips)),
         ];
         for (const configuration of configurations) {
           if (!active) {
@@ -351,7 +380,7 @@ export function IGVViewer({ taskId, chromosome, position, endPosition, isOpen, o
       active = false;
       void dispose();
     };
-  }, [isOpen, reloadToken, session, taskId, liveBAM, containerNode, t]);
+  }, [isOpen, reloadToken, session, taskId, liveBAM, containerNode, showSoftClips, t]);
 
   React.useEffect(() => {
     const browser = browserRef.current;
@@ -401,7 +430,14 @@ export function IGVViewer({ taskId, chromosome, position, endPosition, isOpen, o
           {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
         </button>} className={expanded ? '!z-[80] !flex !flex-col !overflow-hidden !h-[100dvh] !w-screen !max-h-[100dvh] !max-w-none max-sm:!max-w-none !rounded-none' : '!z-[80] !w-[min(1100px,94vw)] !max-w-none'} bodyClassName={expanded ? '!flex !min-h-0 !max-h-none !flex-1 !flex-col !overflow-hidden [&>*:not([data-igv-viewport])]:shrink-0' : undefined}>
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-        <span className="rounded bg-canvas-subtle px-2 py-1 text-fg-default">{locus}</span>
+        {secondLocus ? <div className="flex flex-wrap items-center gap-1">
+          {(['both', '5', '3'] as const).map(option => (
+            <button type="button" key={option} aria-pressed={side === option} onClick={() => setSide(option)}
+              className="rounded border border-border-default px-2 py-1 text-xs tabular-nums hover:bg-canvas-subtle aria-pressed:bg-accent-emphasis aria-pressed:text-white">
+              {option === 'both' ? '5′ + 3′' : option === '5' ? '5′ · ' + firstLocus : '3′ · ' + secondLocus}
+            </button>
+          ))}
+        </div> : <span className="rounded bg-canvas-subtle px-2 py-1 text-fg-default">{locus}</span>}
         <span className="text-fg-muted">{session?.reference.id || t("tasks.unknownReference15bf46")}</span>
         <ActionButton action="refresh" variant="ghost"
           type="button"
